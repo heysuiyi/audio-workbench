@@ -1,7 +1,9 @@
+mod generation;
 mod history;
 mod tts;
 
-use history::{HistoryStore, SpeechRecord};
+use generation::{SpeechGeneration, StreamEvent};
+use history::SpeechRecord;
 use serde::Serialize;
 use tauri::Manager;
 
@@ -11,7 +13,7 @@ struct TtsStatus {
 }
 
 #[tauri::command]
-fn get_tts_status(service: tauri::State<'_, tts::TtsService>) -> TtsStatus {
+fn get_tts_status(service: tauri::State<'_, SpeechGeneration>) -> TtsStatus {
     TtsStatus {
         configured: service.configured(),
     }
@@ -19,45 +21,90 @@ fn get_tts_status(service: tauri::State<'_, tts::TtsService>) -> TtsStatus {
 
 #[tauri::command]
 async fn list_speech_history(
-    history: tauri::State<'_, HistoryStore>,
+    service: tauri::State<'_, SpeechGeneration>,
 ) -> Result<Vec<SpeechRecord>, String> {
-    let history = history.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || history.list())
-        .await
-        .map_err(|_| "历史记录读取任务异常结束".to_owned())?
+    service.list_history().await
 }
 
 #[tauri::command]
 async fn generate_speech(
-    service: tauri::State<'_, tts::TtsService>,
-    history: tauri::State<'_, HistoryStore>,
+    service: tauri::State<'_, SpeechGeneration>,
     text: String,
     voice: String,
     style: String,
 ) -> Result<SpeechRecord, String> {
-    let audio = service.synthesize(&text, &voice, &style).await?;
-    let history = history.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || history.save(&audio, &text, &voice, &style))
+    service.generate(text, voice, style).await
+}
+
+#[tauri::command]
+async fn generate_speech_stream(
+    service: tauri::State<'_, SpeechGeneration>,
+    text: String,
+    voice: String,
+    style: String,
+    on_audio: tauri::ipc::Channel<tauri::ipc::Response>,
+    on_event: tauri::ipc::Channel<StreamEvent>,
+) -> Result<SpeechRecord, String> {
+    service
+        .generate_stream(
+            text,
+            voice,
+            style,
+            move |pcm| {
+                on_audio
+                    .send(tauri::ipc::Response::new(pcm))
+                    .map_err(|_| "无法向播放器传送音频".to_owned())
+            },
+            move |event| {
+                on_event
+                    .send(event)
+                    .map_err(|_| "无法向界面传送生成状态".to_owned())
+            },
+        )
         .await
-        .map_err(|_| "音频与历史记录保存任务异常结束".to_owned())?
+}
+
+#[tauri::command]
+fn cancel_speech(
+    service: tauri::State<'_, SpeechGeneration>,
+    task_id: String,
+) -> Result<bool, String> {
+    service.cancel(&task_id)
+}
+
+#[tauri::command]
+fn acknowledge_speech_audio(
+    service: tauri::State<'_, SpeechGeneration>,
+    task_id: String,
+    sequence: u64,
+) -> Result<(), String> {
+    service.acknowledge(&task_id, sequence)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(service) = window.try_state::<SpeechGeneration>() {
+                    service.cancel_all();
+                }
+            }
+        })
         .setup(|app| {
-            let service = tts::TtsService::new().map_err(std::io::Error::other)?;
             let data_dir = app.path().app_data_dir()?;
-            let history = HistoryStore::new(data_dir).map_err(std::io::Error::other)?;
+            let service = SpeechGeneration::new(data_dir).map_err(std::io::Error::other)?;
             app.manage(service);
-            app.manage(history);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_tts_status,
             generate_speech,
-            list_speech_history
+            list_speech_history,
+            generate_speech_stream,
+            cancel_speech,
+            acknowledge_speech_audio
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

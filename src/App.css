@@ -196,6 +196,20 @@ body {
 .history-original-text.ant-typography { margin-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9; }
 .history-audio-panel .listening-area { flex: 0; }
 
+.sidebar-home + .sidebar-home { margin-top: 4px; }
+.generation-cancel { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.generation-cancel > .ant-typography { font-size: 12px; }
+.realtime-player { padding: 18px; margin: 4px 0 20px; border: 1px solid #dce7dc; border-radius: 14px; background: #f0f5ee; }
+.realtime-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.realtime-heading .ant-tag { margin-inline-end: 0; }
+.realtime-generation.ant-typography { margin: 12px 0 16px; color: #63745e; font-size: 13px; }
+.realtime-times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+.realtime-times dt { color: #7b8775; font-size: 12px; }
+.realtime-times dd { margin: 6px 0 0; color: #375c43; font-variant-numeric: tabular-nums; }
+.realtime-volume { display: flex; align-items: center; gap: 8px; }
+.realtime-volume .ant-slider { flex: 1; min-width: 48px; }
+.realtime-hint.ant-typography { display: block; margin-top: 12px; font-size: 12px; line-height: 1.7; }
+
 @media (max-width: 1080px) {
   .main-content { padding: 24px; }
   .editor-panel,

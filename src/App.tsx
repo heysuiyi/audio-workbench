@@ -1,54 +1,51 @@
 import { useEffect, useRef, useState } from "react";
 import { AudioOutlined, FileTextOutlined, ArrowRightOutlined, PlusOutlined, HistoryOutlined, DownOutlined } from "@ant-design/icons";
 import { Alert, Button, Input, Select, Spin, Tag, Typography } from "antd";
-import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
 import AudioPreview, { type PreviewAudio } from "./components/AudioPreview";
+import RealtimeAudioPlayer from "./components/RealtimeAudioPlayer";
 import HistoryDetail from "./components/HistoryDetail";
+import { listSpeechHistory, type SpeechGenerationMode } from "./api/speech";
+import { useSpeechGeneration } from "./hooks/useSpeechGeneration";
 import type { SpeechRecord } from "./types";
 import "./App.css";
 
 const example = "让文字拥有声音。\n\n在这里写下一段想要表达的内容，一句问候、一个故事，或是一闪而过的灵感。";
 const defaultStyle = "用自然、亲切的语气朗读，语速适中。";
 const voices = ["冰糖", "茉莉", "苏打", "白桦", "Mia", "Chloe", "Milo", "Dean", "mimo_default"];
-type Configuration = "checking" | "configured" | "missing" | "browser" | "error";
 type HistoryState = "loading" | "ready" | "error" | "browser";
 
+type SpeechDraft = {
+  text: string;
+  voice: string;
+  style: string;
+  audio: PreviewAudio | null;
+};
+
+const initialDraft: SpeechDraft = { text: "", voice: "苏打", style: defaultStyle, audio: null };
+
 function App() {
-  const [text, setText] = useState("");
-  const [voice, setVoice] = useState("苏打");
-  const [style, setStyle] = useState(defaultStyle);
-  const [configuration, setConfiguration] = useState<Configuration>("checking");
-  const [generating, setGenerating] = useState(false);
-  const [generationError, setGenerationError] = useState("");
-  const [audio, setAudio] = useState<PreviewAudio | null>(null);
+  const [mode, setMode] = useState<SpeechGenerationMode>("batch");
+  const [drafts, setDrafts] = useState<Record<SpeechGenerationMode, SpeechDraft>>({
+    batch: initialDraft,
+    stream: initialDraft,
+  });
+  const { text, voice, style, audio } = drafts[mode];
+  const batchAudio = drafts.batch.audio;
+  const streamAudio = drafts.stream.audio;
+  const {
+    configuration, generating, generationMode, phase, generationError, generate, canNavigate,
+    canCancel, cancelling, cancelGeneration, playback, receivedSeconds, stopPreview,
+    volume, muted, setVolume, setMuted,
+  } = useSpeechGeneration();
   const [history, setHistory] = useState<SpeechRecord[]>([]);
   const [historyState, setHistoryState] = useState<HistoryState>("loading");
   const [historyError, setHistoryError] = useState("");
   const [historyLoadAttempt, setHistoryLoadAttempt] = useState(0);
   const [historyExpanded, setHistoryExpanded] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const requestInFlight = useRef(false);
   const mainContentRef = useRef<HTMLElement>(null);
   const selectedRecord = history.find((record) => record.id === selectedId);
-
-  useEffect(() => {
-    if (!isTauri()) {
-      setConfiguration("browser");
-      return;
-    }
-
-    let active = true;
-    invoke<{ configured: boolean }>("get_tts_status")
-      .then((status) => {
-        if (active) setConfiguration(status.configured ? "configured" : "missing");
-      })
-      .catch(() => {
-        if (active) setConfiguration("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!isTauri()) {
@@ -59,7 +56,7 @@ function App() {
     let active = true;
     setHistoryState("loading");
     setHistoryError("");
-    invoke<SpeechRecord[]>("list_speech_history")
+    listSpeechHistory()
       .then((records) => {
         if (!active) return;
         setHistory((current) => {
@@ -87,55 +84,56 @@ function App() {
 
   useEffect(() => {
     return () => {
-      if (audio?.kind === "local") URL.revokeObjectURL(audio.url);
+      if (batchAudio?.kind === "local") URL.revokeObjectURL(batchAudio.url);
     };
-  }, [audio]);
+  }, [batchAudio]);
+
+  useEffect(() => {
+    return () => {
+      if (streamAudio?.kind === "local") URL.revokeObjectURL(streamAudio.url);
+    };
+  }, [streamAudio]);
+
+  function updateDraft(changes: Partial<SpeechDraft>) {
+    setDrafts((current) => ({ ...current, [mode]: { ...current[mode], ...changes } }));
+  }
 
   async function generateSpeech() {
-    const submittedText = text.trim();
-    if (requestInFlight.current || configuration !== "configured" || !submittedText) return;
+    if (generating || configuration !== "configured" || !text.trim()) return;
+    mainContentRef.current?.querySelectorAll("audio").forEach((element) => element.pause());
+    const requestedMode = mode;
+    const result = await generate({ text, voice, style }, requestedMode);
+    if (!result) return;
 
-    requestInFlight.current = true;
-    setGenerating(true);
-    setGenerationError("");
-    try {
-      const result = await invoke<SpeechRecord>("generate_speech", {
-        text: submittedText,
-        voice,
-        style: style.trim(),
-      });
-      setAudio({
-        kind: "saved",
-        url: convertFileSrc(result.path),
-        fileName: result.fileName,
-        path: result.path,
-        fileExists: result.fileExists,
-      });
-      setHistory((records) => [result, ...records.filter((record) => record.id !== result.id)]
-        .sort((left, right) => right.createdAt - left.createdAt));
-      setHistoryState("ready");
-      setHistoryError("");
-    } catch (error) {
-      setGenerationError(
-        typeof error === "string"
-          ? error
-          : error instanceof Error
-            ? error.message
-            : "生成失败，请检查 MiMo 服务配置及网络连接。",
-      );
-    } finally {
-      requestInFlight.current = false;
-      setGenerating(false);
-    }
+    setDrafts((current) => ({
+      ...current,
+      [requestedMode]: {
+        ...current[requestedMode],
+        audio: {
+          kind: "saved",
+          url: convertFileSrc(result.path),
+          fileName: result.fileName,
+          path: result.path,
+          fileExists: result.fileExists,
+        },
+      },
+    }));
+    setHistory((records) => [result, ...records.filter((record) => record.id !== result.id)]
+      .sort((left, right) => right.createdAt - left.createdAt));
+    setHistoryState("ready");
+    setHistoryError("");
   }
 
   function importAudio(file: File) {
-    setAudio({ kind: "local", fileName: file.name, url: URL.createObjectURL(file) });
+    stopPreview();
+    updateDraft({ audio: { kind: "local", fileName: file.name, url: URL.createObjectURL(file) } });
   }
 
-  function selectView(id: string | null) {
-    if (requestInFlight.current) return;
+  function selectView(id: string | null, nextMode = mode) {
+    if (!canNavigate()) return;
+    stopPreview();
     setSelectedId(id);
+    if (id === null) setMode(nextMode);
     mainContentRef.current?.scrollTo({ top: 0 });
   }
 
@@ -154,12 +152,23 @@ function App() {
             type="text"
             block
             icon={<PlusOutlined />}
-            className={`sidebar-home${selectedId === null ? " is-selected" : ""}`}
-            aria-current={selectedId === null ? "page" : undefined}
+            className={`sidebar-home${selectedId === null && mode === "batch" ? " is-selected" : ""}`}
+            aria-current={selectedId === null && mode === "batch" ? "page" : undefined}
             disabled={generating}
-            onClick={() => selectView(null)}
+            onClick={() => selectView(null, "batch")}
           >
             开始配音
+          </Button>
+          <Button
+            type="text"
+            block
+            icon={<AudioOutlined />}
+            className={`sidebar-home${selectedId === null && mode === "stream" ? " is-selected" : ""}`}
+            aria-current={selectedId === null && mode === "stream" ? "page" : undefined}
+            disabled={generating}
+            onClick={() => selectView(null, "stream")}
+          >
+            流式配音
           </Button>
           <div className="history-group">
             <Button
@@ -223,12 +232,12 @@ function App() {
       <main ref={mainContentRef} className="main-content">
         <header className="workbench-header">
           <div>
-            <Typography.Title level={2}>{selectedRecord ? "历史记录" : "开始配音"}</Typography.Title>
+            <Typography.Title level={2}>{selectedRecord ? "历史记录" : mode === "stream" ? "流式配音" : "开始配音"}</Typography.Title>
             <Typography.Text type="secondary">
-              {selectedRecord ? "回听已保存的声音，查看这段配音的记录。" : "把想说的话，变成可以听见的声音。"}
+              {selectedRecord ? "回听已保存的声音，查看这段配音的记录。" : mode === "stream" ? "边生成边聆听，完成后保存完整音频。" : "把想说的话，变成可以听见的声音。"}
             </Typography.Text>
           </div>
-          <Tag bordered={false}>{selectedRecord ? "本地音频" : "文本转语音"}</Tag>
+          <Tag bordered={false}>{selectedRecord ? "本地音频" : mode === "stream" ? "实时语音" : "文本转语音"}</Tag>
         </header>
 
         {selectedRecord ? (
@@ -250,8 +259,8 @@ function App() {
               <div className="editor-toolbar">
                 <label htmlFor="speech-text">文本内容</label>
                 <div>
-                  <Button type="link" size="small" disabled={generating} onClick={() => setText(example)}>填入示例</Button>
-                  <Button type="text" size="small" disabled={generating || !text} onClick={() => setText("")}>清空</Button>
+                  <Button type="link" size="small" disabled={generating} onClick={() => updateDraft({ text: example })}>填入示例</Button>
+                  <Button type="text" size="small" disabled={generating || !text} onClick={() => updateDraft({ text: "" })}>清空</Button>
                 </div>
               </div>
               <Input.TextArea
@@ -259,7 +268,7 @@ function App() {
                 className="speech-input"
                 value={text}
                 disabled={generating}
-                onChange={(event) => setText(event.target.value)}
+                onChange={(event) => updateDraft({ text: event.target.value })}
                 placeholder="在这里输入你的文字……"
               />
               <div className="editor-caption">
@@ -280,7 +289,7 @@ function App() {
                   <Select
                     id="speech-voice"
                     value={voice}
-                    onChange={setVoice}
+                    onChange={(value) => updateDraft({ voice: value })}
                     options={voices.map((value) => ({ value, label: value }))}
                     disabled={generating}
                     className="voice-select"
@@ -293,7 +302,7 @@ function App() {
                   <Input.TextArea
                     id="speech-style"
                     value={style}
-                    onChange={(event) => setStyle(event.target.value)}
+                    onChange={(event) => updateDraft({ style: event.target.value })}
                     disabled={generating}
                     placeholder="留空则不附加朗读风格指令"
                     autoSize={{ minRows: 2, maxRows: 4 }}
@@ -327,10 +336,25 @@ function App() {
                 icon={<ArrowRightOutlined />}
                 onClick={generateSpeech}
               >
-                {generating ? "正在生成，请稍候…" : "生成音频"}
+                {generating ? phase === "saving" ? "正在保存音频…" : "正在生成，请稍候…" : mode === "stream" ? "生成并实时试听" : "生成音频"}
               </Button>
-              {generationError && (
-                <Alert className="generation-error" type="error" showIcon title="生成失败" description={generationError} />
+              {mode === "stream" && generating && (
+                <div className="generation-cancel">
+                  <Button
+                    danger
+                    disabled={!canCancel || cancelling}
+                    loading={cancelling}
+                    onClick={() => { void cancelGeneration(); }}
+                  >
+                    取消生成
+                  </Button>
+                  <Typography.Text type="secondary">
+                    {phase === "saving" ? "正在保存，已不能取消。" : "取消后不会保存本次音频。"}
+                  </Typography.Text>
+                </div>
+              )}
+              {generationError && generationMode === mode && (
+                <Alert className="generation-error" type="error" showIcon title={phase === "completed" ? "实时试听未能完成" : "生成失败"} description={generationError} />
               )}
             </section>
 
@@ -343,13 +367,28 @@ function App() {
                 <Tag bordered={false}>音频预览</Tag>
               </div>
               <Typography.Paragraph type="secondary">
-                生成完成后手动播放，也可以导入本地音频试听。
+                {mode === "stream" ? "实时试听与生成分别控制；也可回听已保存或本地音频。" : "生成完成后手动播放，也可以导入本地音频试听。"}
               </Typography.Paragraph>
+              {mode === "stream" && generationMode === "stream" && playback && (
+                <RealtimeAudioPlayer
+                  playback={playback}
+                  phase={phase}
+                  receivedSeconds={receivedSeconds}
+                  volume={volume}
+                  muted={muted}
+                  generating={generating}
+                  cancelling={cancelling}
+                  onStop={stopPreview}
+                  onVolumeChange={setVolume}
+                  onMutedChange={setMuted}
+                />
+              )}
               <AudioPreview
-                key={audio?.url ?? "empty"}
+                key={`${mode}:${audio?.url ?? "empty"}`}
                 audio={audio}
                 generating={generating}
                 onImport={importAudio}
+                onPlay={stopPreview}
               />
             </section>
           </div>

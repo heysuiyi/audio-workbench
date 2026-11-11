@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CustomerServiceOutlined, UploadOutlined } from "@ant-design/icons";
 import { Alert, Button, Spin, Tag, Typography } from "antd";
 
@@ -10,13 +10,20 @@ type AudioPreviewProps = {
   audio: PreviewAudio | null;
   generating?: boolean;
   onImport?: (file: File) => void;
+  onPlay?: () => void;
 };
 
-function AudioPreview({ audio, generating = false, onImport }: AudioPreviewProps) {
+function AudioPreview({ audio, generating = false, onImport, onPlay }: AudioPreviewProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [error, setError] = useState("");
   const missing = audio?.kind === "saved" && !audio.fileExists;
+
+  useEffect(() => {
+    const element = audioRef.current;
+    return () => element?.pause();
+  }, [audio?.url, missing]);
 
   return (
     <div className="audio-preview">
@@ -27,7 +34,7 @@ function AudioPreview({ audio, generating = false, onImport }: AudioPreviewProps
         </Typography.Title>
         <Typography.Paragraph type="secondary" aria-live="polite">
           {generating
-            ? audio ? "正在等待 MiMo 返回音频，可继续试听上一段音频。" : "正在等待 MiMo 返回音频，请稍候。"
+            ? audio ? "新的音频正在生成，下方保留上一段音频供回听。" : "新的音频正在生成，完成保存后会显示在这里。"
             : missing ? "记录仍然保留，但保存的音频文件已不存在。"
               : error ? "请查看下方错误提示和音频文件路径。"
                 : audio ? "使用下方播放器试听这段音频" : "完成生成后，在这里预览你的音频作品"}
@@ -59,11 +66,13 @@ function AudioPreview({ audio, generating = false, onImport }: AudioPreviewProps
           <Alert type="warning" title="找不到音频文件" description="此文件可能已被移动或删除，无法播放。请检查上方保存路径。" showIcon />
         ) : audio ? (
           <audio
+            ref={audioRef}
             key={audio.url}
             controls
             preload="metadata"
             src={audio.url}
             aria-label="音频播放器"
+            onPlay={onPlay}
             onLoadedMetadata={(event) => {
               const value = event.currentTarget.duration;
               setDuration(Number.isFinite(value) ? value : null);

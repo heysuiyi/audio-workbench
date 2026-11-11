@@ -1,8 +1,13 @@
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
+
+#[path = "tts_stream.rs"]
+mod stream;
+
+pub(crate) use stream::PcmStream;
 
 const VOICES: [&str; 9] = [
     "冰糖",
@@ -25,7 +30,7 @@ pub struct TtsService {
 impl TtsService {
     pub fn new() -> Result<Self, String> {
         let client = Client::builder()
-            .timeout(Duration::from_secs(120))
+            .read_timeout(Duration::from_secs(120))
             .connect_timeout(Duration::from_secs(15))
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
@@ -44,6 +49,57 @@ impl TtsService {
         voice: &str,
         style: &str,
     ) -> Result<Vec<u8>, String> {
+        let response = self
+            .speech_request(text, voice, style, false)?
+            .send()
+            .await
+            .map_err(|_| NETWORK_ERROR.to_owned())?;
+        check_status(response.status())?;
+
+        let body = response
+            .bytes()
+            .await
+            .map_err(|_| NETWORK_ERROR.to_owned())?;
+        let result: SpeechResponse =
+            serde_json::from_slice(&body).map_err(|_| AUDIO_ERROR.to_owned())?;
+        let encoded = &result
+            .choices
+            .first()
+            .ok_or_else(|| AUDIO_ERROR.to_owned())?
+            .message
+            .audio
+            .data;
+        let audio = STANDARD
+            .decode(encoded)
+            .map_err(|_| AUDIO_ERROR.to_owned())?;
+        if audio.len() < 12 || &audio[..4] != b"RIFF" || &audio[8..12] != b"WAVE" {
+            return Err("API 返回的音频不是有效的 WAV 文件".to_owned());
+        }
+        Ok(audio)
+    }
+
+    pub(crate) async fn start_stream(
+        &self,
+        text: &str,
+        voice: &str,
+        style: &str,
+    ) -> Result<PcmStream, String> {
+        let response = self
+            .speech_request(text, voice, style, true)?
+            .send()
+            .await
+            .map_err(|_| NETWORK_ERROR.to_owned())?;
+        check_status(response.status())?;
+        Ok(PcmStream::new(response))
+    }
+
+    fn speech_request(
+        &self,
+        text: &str,
+        voice: &str,
+        style: &str,
+        streaming: bool,
+    ) -> Result<RequestBuilder, String> {
         let text = text.trim();
         if text.is_empty() {
             return Err("朗读文字不能为空".to_owned());
@@ -80,50 +136,31 @@ impl TtsService {
             model: "mimo-v2.5-tts",
             messages,
             audio: AudioOptions {
-                format: "wav",
+                format: if streaming { "pcm16" } else { "wav" },
                 voice,
             },
+            stream: streaming,
         };
-        let response = self
-            .client
-            .post(endpoint)
-            .bearer_auth(key)
-            .json(&request)
-            .send()
-            .await
-            .map_err(|_| NETWORK_ERROR.to_owned())?;
-        let status = response.status();
-        if !status.is_success() {
-            let hint = match status {
-                StatusCode::UNAUTHORIZED => "认证失败，请核对密钥、套餐状态及对应接口地址",
-                StatusCode::FORBIDDEN => "没有访问权限",
-                StatusCode::TOO_MANY_REQUESTS => "额度不足或请求过于频繁",
-                _ => "请检查服务状态和请求参数",
-            };
-            return Err(format!("API 请求失败（HTTP {}）：{hint}", status.as_u16()));
-        }
-
-        let body = response
-            .bytes()
-            .await
-            .map_err(|_| NETWORK_ERROR.to_owned())?;
-        let result: SpeechResponse =
-            serde_json::from_slice(&body).map_err(|_| AUDIO_ERROR.to_owned())?;
-        let encoded = &result
-            .choices
-            .first()
-            .ok_or_else(|| AUDIO_ERROR.to_owned())?
-            .message
-            .audio
-            .data;
-        let audio = STANDARD
-            .decode(encoded)
-            .map_err(|_| AUDIO_ERROR.to_owned())?;
-        if audio.len() < 12 || &audio[..4] != b"RIFF" || &audio[8..12] != b"WAVE" {
-            return Err("API 返回的音频不是有效的 WAV 文件".to_owned());
-        }
-        Ok(audio)
+        let request = self.client.post(endpoint).bearer_auth(key).json(&request);
+        Ok(if streaming {
+            request.header(reqwest::header::ACCEPT, "text/event-stream")
+        } else {
+            request.timeout(Duration::from_secs(120))
+        })
     }
+}
+
+fn check_status(status: StatusCode) -> Result<(), String> {
+    if status.is_success() {
+        return Ok(());
+    }
+    let hint = match status {
+        StatusCode::UNAUTHORIZED => "认证失败，请核对密钥、套餐状态及对应接口地址",
+        StatusCode::FORBIDDEN => "没有访问权限",
+        StatusCode::TOO_MANY_REQUESTS => "额度不足或请求过于频繁",
+        _ => "请检查服务状态和请求参数",
+    };
+    Err(format!("API 请求失败（HTTP {}）：{hint}", status.as_u16()))
 }
 
 #[derive(Serialize)]
@@ -137,6 +174,7 @@ struct SpeechRequest<'a> {
     model: &'static str,
     messages: &'a [Message<'a>],
     audio: AudioOptions<'a>,
+    stream: bool,
 }
 
 #[derive(Serialize)]

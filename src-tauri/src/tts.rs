@@ -40,15 +40,15 @@ impl TtsService {
 
     pub async fn synthesize(
         &self,
-        text: String,
-        voice: String,
-        style: String,
+        text: &str,
+        voice: &str,
+        style: &str,
     ) -> Result<Vec<u8>, String> {
         let text = text.trim();
         if text.is_empty() {
             return Err("朗读文字不能为空".to_owned());
         }
-        if !VOICES.contains(&voice.as_str()) {
+        if !VOICES.contains(&voice) {
             return Err("请选择有效的 MiMo 音色".to_owned());
         }
         let style = style.trim();
@@ -81,7 +81,7 @@ impl TtsService {
             messages,
             audio: AudioOptions {
                 format: "wav",
-                voice: &voice,
+                voice,
             },
         };
         let response = self

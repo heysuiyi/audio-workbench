@@ -1,19 +1,13 @@
+mod history;
 mod tts;
 
+use history::{HistoryStore, SpeechRecord};
 use serde::Serialize;
-use std::io::Write;
 use tauri::Manager;
 
 #[derive(Serialize)]
 struct TtsStatus {
     configured: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GeneratedSpeech {
-    path: String,
-    file_name: String,
 }
 
 #[tauri::command]
@@ -24,42 +18,28 @@ fn get_tts_status(service: tauri::State<'_, tts::TtsService>) -> TtsStatus {
 }
 
 #[tauri::command]
+async fn list_speech_history(
+    history: tauri::State<'_, HistoryStore>,
+) -> Result<Vec<SpeechRecord>, String> {
+    let history = history.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || history.list())
+        .await
+        .map_err(|_| "历史记录读取任务异常结束".to_owned())?
+}
+
+#[tauri::command]
 async fn generate_speech(
-    app: tauri::AppHandle,
     service: tauri::State<'_, tts::TtsService>,
+    history: tauri::State<'_, HistoryStore>,
     text: String,
     voice: String,
     style: String,
-) -> Result<GeneratedSpeech, String> {
-    let directory = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "无法确定应用音频保存目录".to_owned())?
-        .join("audio");
-    let audio = service.synthesize(text, voice, style).await?;
-
-    tauri::async_runtime::spawn_blocking(move || {
-        std::fs::create_dir_all(&directory)
-            .map_err(|_| "无法创建音频目录，请检查磁盘空间和目录权限".to_owned())?;
-        let file_name = format!("speech-{}.wav", uuid::Uuid::new_v4());
-        let path = directory.join(&file_name);
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|_| "无法创建音频文件，请检查磁盘空间和目录权限".to_owned())?;
-        if file.write_all(&audio).is_err() {
-            drop(file);
-            let _ = std::fs::remove_file(&path);
-            return Err("音频写入失败，请检查磁盘空间和目录权限".to_owned());
-        }
-        Ok(GeneratedSpeech {
-            path: path.to_string_lossy().into_owned(),
-            file_name,
-        })
-    })
-    .await
-    .map_err(|_| "音频保存任务异常结束".to_owned())?
+) -> Result<SpeechRecord, String> {
+    let audio = service.synthesize(&text, &voice, &style).await?;
+    let history = history.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || history.save(&audio, &text, &voice, &style))
+        .await
+        .map_err(|_| "音频与历史记录保存任务异常结束".to_owned())?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -68,10 +48,17 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let service = tts::TtsService::new().map_err(std::io::Error::other)?;
+            let data_dir = app.path().app_data_dir()?;
+            let history = HistoryStore::new(data_dir).map_err(std::io::Error::other)?;
             app.manage(service);
+            app.manage(history);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_tts_status, generate_speech])
+        .invoke_handler(tauri::generate_handler![
+            get_tts_status,
+            generate_speech,
+            list_speech_history
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

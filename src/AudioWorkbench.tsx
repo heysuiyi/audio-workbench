@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { SoundOutlined } from "@ant-design/icons";
 import { Typography } from "antd";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import App from "./App";
@@ -57,6 +58,19 @@ function AudioWorkbench() {
 
   return (
     <App className="workbench">
+      <nav className="feature-rail" aria-label="功能导航">
+        <button
+          type="button"
+          className="feature-rail-item is-selected"
+          aria-label="文生音"
+          aria-current="page"
+          title="文生音"
+          disabled={speech.generating}
+          onClick={() => selectView(null)}
+        >
+          <SoundOutlined aria-hidden="true" />
+        </button>
+      </nav>
       <WorkbenchSidebar
         mode={mode}
         disabled={speech.generating}

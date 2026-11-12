@@ -15,6 +15,29 @@ import type { SpeechRecord } from "../types";
 export type SpeechConfiguration = "checking" | "configured" | "missing" | "browser" | "error";
 export type SpeechGenerationPhase = "idle" | "requesting" | "streaming" | "saving" | "completed" | "cancelled" | "failed";
 
+export interface SpeechGenerationView {
+  configuration: SpeechConfiguration;
+  generating: boolean;
+  generationMode: SpeechGenerationMode | null;
+  phase: SpeechGenerationPhase;
+  generationError: string;
+  canCancel: boolean;
+  cancelling: boolean;
+  cancelGeneration: () => Promise<boolean>;
+  playback: PcmPlaybackSnapshot | null;
+  receivedSeconds: number;
+  stopPreview: () => void;
+  volume: number;
+  muted: boolean;
+  setVolume: (value: number) => void;
+  setMuted: (value: boolean) => void;
+}
+
+export interface SpeechGenerationController extends SpeechGenerationView {
+  generate: (input: SpeechGenerationInput, mode: SpeechGenerationMode) => Promise<SpeechRecord | null>;
+  canNavigate: () => boolean;
+}
+
 type GenerationSession = {
   mode: SpeechGenerationMode;
   phase: SpeechGenerationPhase;
@@ -61,7 +84,7 @@ function createSession(mode: SpeechGenerationMode): GenerationSession {
   };
 }
 
-export function useSpeechGeneration() {
+export function useSpeechGeneration(): SpeechGenerationController {
   const [configuration, setConfiguration] = useState<SpeechConfiguration>("checking");
   const [generating, setGenerating] = useState(false);
   const [generationMode, setGenerationMode] = useState<SpeechGenerationMode | null>(null);

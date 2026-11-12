@@ -10,3 +10,19 @@ export interface SpeechRecord {
   fileName: string;
   fileExists: boolean;
 }
+
+export type PreviewAudio =
+  | { kind: "saved"; fileName: string; url: string; path: string; fileExists: boolean }
+  | { kind: "local"; fileName: string; url: string };
+
+export interface SpeechDraft {
+  text: string;
+  voice: string;
+  style: string;
+  audio: PreviewAudio | null;
+}
+
+export type HistoryAction = "refresh" | "rename" | "export" | "delete";
+export type HistoryLoadState = "loading" | "ready" | "error" | "browser";
+export type Notice = { type: "success" | "error"; message: string };
+export type HistoryDialogRequest = { recordId: string; action: "rename" | "delete" };

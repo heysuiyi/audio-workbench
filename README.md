@@ -12,7 +12,7 @@
 
 两个配音页面分别保留本次会话的草稿和音频预览，不会互相覆盖。切换历史也不改写草稿；文件播放器离开页面时停止播放。默认窗口 1200 × 860，窄视口自动调整布局。
 
-界面外层统一使用中性灰，侧栏不单独铺底色；右侧功能区增加稍深的中性灰底与圆角，右侧贴齐窗口、不留外边距，内部编辑、试听面板保持更亮，通过明度和留白形成自然分界，不使用装饰性分隔线。绿色主要用于选中态和操作强调，菜单与历史记录选中底色深于外层背景，悬停时保持选中色。常态仅保留字段、操作和必要状态；保存位置按需展开，文件缺失时自动显示。输入框关闭过渡与动画，聚焦时保留浅灰绿 1px 边框，不显示黑色外轮廓或阴影；选择框与按钮保留内侧 1px 焦点轮廓。错误与取消提示不隐藏。
+界面外层统一使用中性灰，侧栏不单独铺底色；右侧功能区使用稍深的中性灰底，顶部和右侧贴齐窗口、不留外边距，内部编辑、试听面板保持更亮，通过明度和留白形成自然分界，不使用装饰性分隔线。绿色主要用于选中态和操作强调，菜单与历史记录选中底色深于外层背景，悬停时保持选中色。常态仅保留字段、操作和必要状态；保存位置按需展开，文件缺失时自动显示。输入框关闭过渡与动画，聚焦时保留浅灰绿 1px 边框，不显示黑色外轮廓或阴影；选择框与按钮保留内侧 1px 焦点轮廓。错误与取消提示不隐藏。
 
 固定模型为 `mimo-v2.5-tts`，默认音色“苏打”。支持冰糖、茉莉、苏打、白桦、Mia、Chloe、Milo、Dean、mimo_default。默认风格为“用自然、亲切的语气朗读，语速适中。”；清空后不附加风格指令。
 
@@ -70,18 +70,52 @@ npm run tauri build  # 构建桌面应用及安装包
 
 ## 模块边界
 
-- `src/App.tsx`：菜单、各页草稿／文件预览、历史列表；不直接发起生成 IPC。
-- `src/hooks/useSpeechGeneration.ts`：配置、生成状态、重复提交保护、流式会话与取消；成功后返回记录给页面。
+- `src/App.tsx`：通用容器接口 `AppProps`，只接收 `children`、`className`、`style` 等原生容器属性；没有菜单、页面、导航或业务样式依赖。
+- `src/AudioWorkbench.tsx`：当前音频应用的使用方，组合默认侧栏、页面、弹窗和控制器。`main.tsx` 挂载它，默认布局样式位于 `AudioWorkbench.css`。
+- `src/hooks/useSpeechHistory.ts`：历史读取、选择、操作锁和并发快照；通过回调通知使用方更新预览，不依赖布局、播放器或草稿。
+- `src/hooks/useRecordNotifications.ts`：按记录隔离的通知状态。
+- `src/hooks/useSpeechDrafts.ts`：两个配音页的草稿、音频来源和 Blob 生命周期。
+- `src/hooks/useSpeechGeneration.ts`：配置、生成状态、重复提交保护、流式会话与取消；成功后返回记录给使用方。
+- `src/components/HistoryRecordMenu.tsx`：独立历史右键菜单，接收记录和操作回调，不调用原生 API。
+- `src/components/WorkbenchSidebar.tsx`：默认侧栏的展示与折叠状态；导航行为由使用方传入。
+- `src/components/HistoryRecordDialogs.tsx`：独立重命名／删除弹窗，管理表单和确认生命周期。
+- `src/components/NoticeMessage.tsx`、`RecordNotifications.tsx`、`SpeechServiceStatus.tsx`：通知及服务状态展示，不承担业务操作。
+- `src/components/HistoryDetail.tsx`：只展示记录、通知和播放器，不再管理菜单、表单或弹窗。
+- `src/components/SpeechWorkspace.tsx`：配音表单与试听视图；业务状态和操作由使用方传入。
 - `src/api/speech.ts`：类型化的原生命令与 Channel 入口。
 - `src/audio/PcmPlayer.ts`：Web Audio 的 PCM 转换、排队、播放时钟、音量与资源释放，不调用模型或保存历史。
-- `src/components/RealtimeAudioPlayer.tsx`：实时播放状态及控制。
-- `src/components/AudioPreview.tsx`：已保存／本地文件的原生播放器与导入。
-- `src/components/HistoryDetail.tsx`、`src/types.ts`：历史详情与记录契约。
+- `src/components/RealtimeAudioPlayer.tsx`、`AudioPreview.tsx`：实时和文件播放展示。
+- `src/types.ts`：记录、预览、草稿、通知与历史操作的共享数据契约。
 - `src-tauri/src/tts.rs`：MiMo 客户端、认证、共享请求构造、普通 WAV 响应。
 - `src-tauri/src/tts_stream.rs`：增量 SSE 解码、音频 Base64 解码、采样对齐与结束校验。
 - `src-tauri/src/generation.rs`：不依赖 Tauri 的生成任务，负责调用、取消／提交边界、包确认和历史持久化。
 - `src-tauri/src/history.rs`：SQLite 记录、WAV 保存、流式临时文件、重命名／导出／删除及文件归属校验。
 - `src-tauri/src/lib.rs`：薄命令适配、二进制通道与窗口关闭时取消任务。
+
+### 由使用方定义布局
+
+`App` 不提供默认导航或页面选择规则，也不导入音频工作台样式。使用方可以直接用组件、CSS Grid 或 Flex 定义布局，而不修改 `App.tsx`：
+
+```tsx
+import type { ReactNode } from "react";
+import App from "./src/App";
+
+interface ConsumerLayoutProps {
+  navigation: ReactNode;
+  content: ReactNode;
+}
+
+export function ConsumerLayout({ navigation, content }: ConsumerLayoutProps) {
+  return (
+    <App style={{ display: "grid", gridTemplateColumns: "16rem minmax(0, 1fr)" }}>
+      <aside>{navigation}</aside>
+      <main>{content}</main>
+    </App>
+  );
+}
+```
+
+`AudioWorkbench` 仅是当前项目的默认使用实现，不是所有使用方必须继承的布局。其他使用方可独立组合历史菜单、通知、弹窗和配音视图；控制器在所属模块导出显式命名的接口。
 
 ## 文件与历史
 
@@ -136,5 +170,6 @@ Windows 默认音频目录为 `%APPDATA%\com.audio-workbench.app\audio`。返回
 - 实际桌面右键菜单完成重命名与校验、取消删除、系统对话框导出；导出 WAV 与原件字节一致。
 - 验证文件移除／还原后的刷新、缺失文件禁用导出、删除存在／缺失文件的记录；已导出副本、本地试听和草稿保持不变。
 - 桌面验证仅操作本次创建的两个 WAV，未修改或删除已有用户音频，也未调用收费模型。
+- 前端组件重构后验证右键菜单、重命名校验、按记录隔离的通知、删除失败提示、文件恢复、最终删除，以及两页草稿与本地音频保留。未改动后端或调用收费模型。
 
 尚未验证安装包、其他操作系统、所有上游错误状态的真实响应或异常断电恢复。

@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 import { ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import "antd/dist/reset.css";
-import App from "./App";
+import AudioWorkbench from "./AudioWorkbench";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
@@ -39,7 +39,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
         },
       }}
     >
-      <App />
+      <AudioWorkbench />
     </ConfigProvider>
   </React.StrictMode>,
 );

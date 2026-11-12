@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { CustomerServiceOutlined, UploadOutlined } from "@ant-design/icons";
 import { Alert, Button, Spin, Typography } from "antd";
+import type { PreviewAudio } from "../types";
 
-export type PreviewAudio =
-  | { kind: "saved"; fileName: string; url: string; path: string; fileExists: boolean }
-  | { kind: "local"; fileName: string; url: string };
 
 type AudioPreviewProps = {
   audio: PreviewAudio | null;

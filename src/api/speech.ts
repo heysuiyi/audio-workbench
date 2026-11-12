@@ -61,3 +61,19 @@ export function cancelSpeech(taskId: string): Promise<boolean> {
 export function listSpeechHistory(): Promise<SpeechRecord[]> {
   return invoke<SpeechRecord[]>("list_speech_history");
 }
+
+export function getSpeechRecord(id: string): Promise<SpeechRecord> {
+  return invoke<SpeechRecord>("get_speech_record", { id });
+}
+
+export function renameSpeechRecord(id: string, title: string): Promise<SpeechRecord> {
+  return invoke<SpeechRecord>("rename_speech_record", { id, title });
+}
+
+export function deleteSpeechRecord(id: string): Promise<void> {
+  return invoke<void>("delete_speech_record", { id });
+}
+
+export function exportSpeechRecord(id: string): Promise<string | null> {
+  return invoke<string | null>("export_speech_record", { id });
+}

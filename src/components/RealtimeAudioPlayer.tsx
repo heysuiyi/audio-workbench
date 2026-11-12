@@ -15,10 +15,10 @@ const generationLabels: Record<SpeechGenerationPhase, string> = {
   idle: "尚未开始",
   requesting: "正在请求 MiMo",
   streaming: "正在接收音频",
-  saving: "正在保存 WAV 和历史记录",
-  completed: "生成完成，音频已保存",
-  cancelled: "已取消生成，未保存本次音频",
-  failed: "生成失败，未保存本次音频",
+  saving: "正在保存",
+  completed: "已保存",
+  cancelled: "已取消，未保存",
+  failed: "生成失败，未保存",
 };
 
 type RealtimeAudioPlayerProps = {
@@ -75,10 +75,10 @@ function RealtimeAudioPlayer({
       </div>
       <Typography.Text type="secondary" className="realtime-hint">
         {playback.state === "stopped" && generating
-          ? "仅停止了试听，生成与保存仍会继续。"
+          ? "试听已停止，生成与保存继续。"
           : phase === "completed" && playback.state === "draining"
-            ? "文件已保存，正在播完实时音频；不会自动重复播放。"
-            : "停止试听不会取消生成。保存后可使用下方文件播放器回听。"}
+            ? "已保存，正在播完末尾音频。"
+            : active ? "停止试听不影响生成与保存。" : null}
       </Typography.Text>
     </section>
   );

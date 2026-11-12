@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CustomerServiceOutlined, UploadOutlined } from "@ant-design/icons";
-import { Alert, Button, Spin, Tag, Typography } from "antd";
+import { Alert, Button, Spin, Typography } from "antd";
 
 export type PreviewAudio =
   | { kind: "saved"; fileName: string; url: string; path: string; fileExists: boolean }
@@ -27,28 +27,24 @@ function AudioPreview({ audio, generating = false, onImport, onPlay }: AudioPrev
 
   return (
     <div className="audio-preview">
-      <div className="listening-area">
-        <div className="listening-icon"><CustomerServiceOutlined /></div>
-        <Typography.Title level={4}>
-          {generating ? "正在生成新的声音" : missing ? "音频文件不可用" : error ? "音频暂时无法播放" : audio ? "准备好，开始聆听" : "等待一段好声音"}
-        </Typography.Title>
-        <Typography.Paragraph type="secondary" aria-live="polite">
-          {generating
-            ? audio ? "新的音频正在生成，下方保留上一段音频供回听。" : "新的音频正在生成，完成保存后会显示在这里。"
-            : missing ? "记录仍然保留，但保存的音频文件已不存在。"
-              : error ? "请查看下方错误提示和音频文件路径。"
-                : audio ? "使用下方播放器试听这段音频" : "完成生成后，在这里预览你的音频作品"}
+      {!audio && (
+        <div className="listening-area">
+          <div className="listening-icon"><CustomerServiceOutlined /></div>
+          <Typography.Text type="secondary" role="status">
+            {generating ? "正在生成音频…" : "生成或导入音频后试听"}
+          </Typography.Text>
+          {generating && <Spin size="small" aria-label="正在等待生成结果" />}
+        </div>
+      )}
+      {audio && generating && (
+        <Typography.Paragraph type="secondary" className="preview-status" role="status">
+          正在生成，仍可回听上一段音频
         </Typography.Paragraph>
-        {generating && <Spin size="small" aria-label="正在等待生成结果" />}
-        <Tag bordered={false} color={error ? "error" : missing ? "warning" : audio ? "green" : "default"}>
-          {error ? "加载失败" : missing ? "文件缺失" : audio?.kind === "saved" ? "已保存音频" : audio ? "本地音频" : "暂无音频"}
-        </Tag>
-      </div>
-
-      <div className="player-card">
+      )}
+      {audio && <div className="player-card">
         <div className="audio-file-info">
           <Typography.Text strong ellipsis title={audio?.fileName}>
-            {audio?.fileName ?? "尚未载入音频"}
+            {audio.fileName}
           </Typography.Text>
           <Typography.Text type="secondary">
             {duration !== null
@@ -56,15 +52,15 @@ function AudioPreview({ audio, generating = false, onImport, onPlay }: AudioPrev
               : "--:--"}
           </Typography.Text>
         </div>
-        {audio?.kind === "saved" && (
-          <div className="saved-audio-path">
-            <Typography.Text type="secondary">保存路径</Typography.Text>
+        {audio.kind === "saved" && (
+          <details className="saved-audio-path" open={missing || undefined}>
+            <summary>保存位置</summary>
             <Typography.Text className="audio-path">{audio.path}</Typography.Text>
-          </div>
+          </details>
         )}
         {missing ? (
-          <Alert type="warning" title="找不到音频文件" description="此文件可能已被移动或删除，无法播放。请检查上方保存路径。" showIcon />
-        ) : audio ? (
+          <Alert type="warning" title="音频文件缺失" description="文件可能已移动或删除，请检查保存位置。" showIcon />
+        ) : (
           <audio
             ref={audioRef}
             key={audio.url}
@@ -81,16 +77,14 @@ function AudioPreview({ audio, generating = false, onImport, onPlay }: AudioPrev
               setDuration(null);
               setError(
                 audio.kind === "saved"
-                  ? "无法播放已保存的 WAV 文件，请检查上方路径中的文件是否仍然存在且可用。"
+                  ? "无法播放 WAV 文件，请检查保存位置中的文件。"
                   : "无法播放此文件，请选择支持的音频格式，例如 WAV 或 MP3。",
               );
             }}
           />
-        ) : (
-          <Typography.Text type="secondary">生成或导入音频后即可播放。</Typography.Text>
         )}
         {error && <Alert type="error" title={error} showIcon />}
-      </div>
+      </div>}
 
       {onImport && (
         <div className="local-import">
@@ -107,10 +101,9 @@ function AudioPreview({ audio, generating = false, onImport, onPlay }: AudioPrev
               event.target.value = "";
             }}
           />
-          <Button icon={<UploadOutlined />} disabled={generating} onClick={() => inputRef.current?.click()}>
+          <Button type="text" title="仅在本地试听，不上传文件" icon={<UploadOutlined />} disabled={generating} onClick={() => inputRef.current?.click()}>
             {audio ? "更换音频" : "导入本地音频"}
           </Button>
-          <Typography.Text type="secondary">仅在本地试听，不会上传文件</Typography.Text>
         </div>
       )}
     </div>

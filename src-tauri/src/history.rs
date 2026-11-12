@@ -1,9 +1,9 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -11,6 +11,10 @@ const DATABASE_ERROR: &str = "无法读取或保存配音历史记录，请检�
 const DIRECTORY_ERROR: &str = "无法访问应用音频目录，请检查目录权限";
 const CREATE_ERROR: &str = "无法创建音频文件，请检查磁盘空间和目录权限";
 const WRITE_ERROR: &str = "音频写入失败，请检查磁盘空间和目录权限";
+const RECORD_NOT_FOUND_ERROR: &str = "找不到该配音历史记录，可能已被删除";
+const UNSAFE_AUDIO_ERROR: &str = "音频路径不安全：仅可操作应用音频目录中的普通 WAV 文件";
+const AUDIO_ACCESS_ERROR: &str = "无法访问音频文件，请检查文件状态和目录权限";
+const EXPORT_ERROR: &str = "导出音频失败，请检查目标文件、磁盘空间和目录权限";
 const EMPTY_PCM_ERROR: &str = "流式音频没有有效的 PCM 采样";
 const PCM_ALIGNMENT_ERROR: &str = "流式音频包含不完整的 PCM 采样";
 const PCM_SIZE_ERROR: &str = "流式音频超出 WAV 文件大小限制";
@@ -64,7 +68,7 @@ impl HistoryStore {
 
         let store = Self {
             database_path: data_dir.join("history.sqlite3"),
-            audio_dir,
+            audio_dir: fs::canonicalize(audio_dir).map_err(|_| DIRECTORY_ERROR.to_owned())?,
         };
         let mut connection = store.connect()?;
         connection
@@ -158,28 +162,214 @@ impl HistoryStore {
             )
             .map_err(|_| DATABASE_ERROR.to_owned())?;
         let records = statement
-            .query_map([], |row| {
-                let file_name: String = row.get(7)?;
-                let path = self.audio_dir.join(&file_name);
-                let file_exists = fs::symlink_metadata(&path)
-                    .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink());
-                Ok(SpeechRecord {
-                    id: row.get(0)?,
-                    title: row.get(1)?,
-                    created_at: row.get(2)?,
-                    text: row.get(3)?,
-                    model: row.get(4)?,
-                    voice: row.get(5)?,
-                    style: row.get(6)?,
-                    path: path.to_string_lossy().into_owned(),
-                    file_name,
-                    file_exists,
-                })
-            })
+            .query_map([], Self::record_from_row)
             .map_err(|_| DATABASE_ERROR.to_owned())?;
         records
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| DATABASE_ERROR.to_owned())
+            .map(|record| {
+                let record = record.map_err(|_| DATABASE_ERROR.to_owned())?;
+                self.resolve_record(record).map(|(record, _)| record)
+            })
+            .collect()
+    }
+
+    pub fn get(&self, id: &str) -> Result<SpeechRecord, String> {
+        let connection = self.connect()?;
+        self.find_record(&connection, id).map(|(record, _)| record)
+    }
+
+    pub fn rename(&self, id: &str, title: &str) -> Result<SpeechRecord, String> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err("配音标题不能为空".to_owned());
+        }
+        if title.chars().take(121).count() > 120 {
+            return Err("配音标题不能超过 120 个字符".to_owned());
+        }
+        let mut connection = self.connect()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| DATABASE_ERROR.to_owned())?;
+        let (mut record, _) = self.find_record(&transaction, id)?;
+        let changed = transaction
+            .execute(
+                "UPDATE speech_history SET title = ?1 WHERE id = ?2",
+                params![title, id],
+            )
+            .map_err(|_| DATABASE_ERROR.to_owned())?;
+        if changed != 1 {
+            return Err(DATABASE_ERROR.to_owned());
+        }
+        transaction.commit().map_err(|_| DATABASE_ERROR.to_owned())?;
+        record.title = title.to_owned();
+        Ok(record)
+    }
+
+    pub fn delete(&self, id: &str) -> Result<(), String> {
+        let mut connection = self.connect()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| DATABASE_ERROR.to_owned())?;
+        let (_, path) = self.find_record(&transaction, id)?;
+        let file_exists = self.audio_file_exists(&path, true)?;
+        // SQL must succeed before touching the file. Any unlink error drops the
+        // uncommitted transaction, restoring the row.
+        let changed = transaction
+            .execute("DELETE FROM speech_history WHERE id = ?1", [id])
+            .map_err(|_| DATABASE_ERROR.to_owned())?;
+        if changed != 1 {
+            return Err(DATABASE_ERROR.to_owned());
+        }
+        if file_exists {
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err("无法删除音频文件，请检查文件占用和目录权限".to_owned()),
+            }
+        }
+        // SQLite and the filesystem cannot commit atomically across power loss.
+        // A failed commit can leave a missing-file row, which remains retryable.
+        transaction.commit().map_err(|_| DATABASE_ERROR.to_owned())
+    }
+
+    pub fn export(&self, id: &str, destination: &Path) -> Result<(), String> {
+        let connection = self.connect()?;
+        let (_, source_path) = self.find_record(&connection, id)?;
+        if !self.audio_file_exists(&source_path, true)? {
+            return Err("音频文件不存在，无法导出".to_owned());
+        }
+        if !destination.is_absolute() {
+            return Err("导出位置必须是绝对路径的 WAV 文件".to_owned());
+        }
+        let file_name = destination
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| Self::is_wav_file_name(name))
+            .ok_or_else(|| "导出位置必须是绝对路径的 WAV 文件".to_owned())?;
+        let parent = destination
+            .parent()
+            .and_then(|parent| fs::canonicalize(parent).ok())
+            .filter(|parent| parent.is_dir())
+            .ok_or_else(|| "导出目录不存在或无法访问".to_owned())?;
+        if parent.starts_with(&self.audio_dir) {
+            return Err("不能导出到应用管理的音频目录，请选择其他目录".to_owned());
+        }
+        let destination = parent.join(file_name);
+        let mut source = File::open(&source_path).map_err(|_| AUDIO_ACCESS_ERROR.to_owned())?;
+        // Recheck after opening: never copy a known symlink or nonregular file.
+        // Canonicalization also rejects a source redirected outside its owner.
+        if !source
+            .metadata()
+            .map_err(|_| AUDIO_ACCESS_ERROR.to_owned())?
+            .is_file()
+            || !self.audio_file_exists(&source_path, true)?
+            || fs::canonicalize(&source_path).map_err(|_| AUDIO_ACCESS_ERROR.to_owned())?
+                != source_path
+        {
+            return Err(UNSAFE_AUDIO_ERROR.to_owned());
+        }
+        let temporary_path = parent.join(format!(".audio-workbench-export-{}.tmp", Uuid::new_v4()));
+        let mut temporary = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary_path)
+            .map_err(|_| EXPORT_ERROR.to_owned())?;
+        let copied = std::io::copy(&mut source, &mut temporary)
+            .and_then(|_| temporary.sync_all())
+            .map_err(|_| EXPORT_ERROR.to_owned());
+        // Close before publication/cleanup, including on Windows.
+        drop(temporary);
+        drop(source);
+        let published = copied.and_then(|()| {
+            // The native Save dialog has confirmed replacement. Same-directory
+            // rename publishes complete bytes without following a target symlink.
+            fs::rename(&temporary_path, &destination).map_err(|_| EXPORT_ERROR.to_owned())
+        });
+        if let Err(error) = published {
+            if let Err(cleanup) = fs::remove_file(&temporary_path) {
+                if cleanup.kind() != std::io::ErrorKind::NotFound {
+                    return Err("导出失败且无法清理临时文件，请检查目标目录权限".to_owned());
+                }
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SpeechRecord> {
+        Ok(SpeechRecord {
+            id: row.get(0)?,
+            title: row.get(1)?,
+            created_at: row.get(2)?,
+            text: row.get(3)?,
+            model: row.get(4)?,
+            voice: row.get(5)?,
+            style: row.get(6)?,
+            path: String::new(),
+            file_name: row.get(7)?,
+            file_exists: false,
+        })
+    }
+
+    fn find_record(
+        &self,
+        connection: &Connection,
+        id: &str,
+    ) -> Result<(SpeechRecord, PathBuf), String> {
+        let record = connection
+            .query_row(
+                "SELECT id, title, created_at, text, model, voice, style, file_name
+                 FROM speech_history WHERE id = ?1",
+                [id],
+                Self::record_from_row,
+            )
+            .optional()
+            .map_err(|_| DATABASE_ERROR.to_owned())?
+            .ok_or_else(|| RECORD_NOT_FOUND_ERROR.to_owned())?;
+        self.resolve_record(record)
+    }
+
+    fn resolve_record(&self, mut record: SpeechRecord) -> Result<(SpeechRecord, PathBuf), String> {
+        if !Self::is_wav_file_name(&record.file_name) {
+            return Err(UNSAFE_AUDIO_ERROR.to_owned());
+        }
+        let directory = fs::symlink_metadata(&self.audio_dir)
+            .map_err(|_| DIRECTORY_ERROR.to_owned())?;
+        if !directory.is_dir()
+            || directory.file_type().is_symlink()
+            || fs::canonicalize(&self.audio_dir).map_err(|_| DIRECTORY_ERROR.to_owned())?
+                != self.audio_dir
+        {
+            return Err(UNSAFE_AUDIO_ERROR.to_owned());
+        }
+        let path = self.audio_dir.join(&record.file_name);
+        record.file_exists = self.audio_file_exists(&path, false)?;
+        record.path = dunce::simplified(&path).to_string_lossy().into_owned();
+        Ok((record, path))
+    }
+
+    fn is_wav_file_name(file_name: &str) -> bool {
+        // Reject Windows separators and alternate data streams on every platform.
+        if file_name.contains(['/', '\\', ':']) {
+            return false;
+        }
+        let path = Path::new(file_name);
+        let mut components = path.components();
+        matches!(components.next(), Some(Component::Normal(_)))
+            && components.next().is_none()
+            && path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("wav"))
+    }
+
+    fn audio_file_exists(&self, path: &Path, reject_unsafe: bool) -> Result<bool, String> {
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => Ok(true),
+            Ok(_) if reject_unsafe => Err(UNSAFE_AUDIO_ERROR.to_owned()),
+            Ok(_) => Ok(false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Err(AUDIO_ACCESS_ERROR.to_owned()),
+        }
     }
 
     fn connect(&self) -> Result<Connection, String> {
@@ -199,7 +389,7 @@ impl HistoryStore {
             model: Some("mimo-v2.5-tts".to_owned()),
             voice: Some(voice.to_owned()),
             style: Some(style.trim().to_owned()),
-            path: path.to_string_lossy().into_owned(),
+            path: dunce::simplified(&path).to_string_lossy().into_owned(),
             file_name,
             file_exists: true,
         })
@@ -434,6 +624,8 @@ mod tests {
         assert_eq!(saved.model.as_deref(), Some("mimo-v2.5-tts"));
         assert!(saved.created_at > 0);
         assert!(PathBuf::from(&saved.path).is_absolute());
+        #[cfg(windows)]
+        assert!(!saved.path.starts_with(r"\\?\"), "ordinary paths must be copyable");
         assert_eq!(fs::read(&saved.path).expect("saved audio"), b"RIFF-test-WAVE");
         drop(store);
 
@@ -542,7 +734,6 @@ mod stream_tests {
 
         let record = pending.finish().expect("commit stream");
         assert!(!part_path.exists());
-        assert_eq!(PathBuf::from(&record.path), final_path);
         assert_eq!(record.text.as_deref(), Some("真实采样测试"));
         assert_eq!(record.title, "真实采样测试");
         assert_eq!(record.style.as_deref(), Some("轻声"));
@@ -700,5 +891,367 @@ mod stream_tests {
         assert!(pending.finish().is_err());
         assert_eq!(fs::read_dir(&store.audio_dir).expect("audio entries").count(), 0);
         assert!(store.list().expect("uncommitted history").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod management_tests {
+    use super::*;
+
+    fn fixture() -> (tempfile::TempDir, HistoryStore, SpeechRecord, Vec<u8>) {
+        let directory = tempfile::tempdir().expect("temporary history directory");
+        let store = HistoryStore::new(directory.path().to_owned()).expect("history store");
+        let pcm = [0x00, 0x80, 0x34, 0x12, 0x00, 0x00, 0xff, 0x7f];
+        let mut audio = wav_header(pcm.len() as u32).to_vec();
+        audio.extend_from_slice(&pcm);
+        let record = store
+            .save(&audio, "原始配音文字", "fixture-voice", "原始风格")
+            .expect("save fixture WAV");
+        (directory, store, record, audio)
+    }
+
+    #[test]
+    fn rename_changes_only_trimmed_title_and_validates_unicode_scalar_limit() {
+        let (_directory, store, mut record, audio) = fixture();
+        let renamed = store.rename(&record.id, " \n新的标题 🎵\t ").expect("rename");
+        record.title = "新的标题 🎵".to_owned();
+        assert_eq!(renamed, record);
+        assert_eq!(store.get(&record.id).expect("fresh metadata"), record);
+        assert_eq!(store.list().expect("sidebar metadata"), vec![record]);
+
+        let record = store.list().expect("history").remove(0);
+        for title in ["", " \n\t", &"字".repeat(121)] {
+            assert!(store.rename(&record.id, title).is_err());
+            assert_eq!(store.get(&record.id).expect("unchanged metadata"), record);
+        }
+        let title = "🎵".repeat(120);
+        let renamed = store.rename(&record.id, &title).expect("120 Unicode scalars");
+        assert_eq!(renamed.title, title);
+        assert_eq!(renamed.text, record.text);
+        assert_eq!(renamed.path, record.path);
+        assert_eq!(renamed.file_name, record.file_name);
+        assert_eq!(fs::read(&renamed.path).expect("unchanged WAV"), audio);
+    }
+
+    #[test]
+    fn get_refreshes_removed_and_restored_audio_and_missing_record_can_be_renamed() {
+        let (_directory, store, mut record, audio) = fixture();
+        assert_eq!(store.get(&record.id).expect("present record"), record);
+        fs::remove_file(&record.path).expect("remove fixture WAV");
+        record.file_exists = false;
+        assert_eq!(store.get(&record.id).expect("missing record"), record);
+        record.title = "仍可重命名".to_owned();
+        assert_eq!(
+            store.rename(&record.id, "仍可重命名").expect("rename missing audio"),
+            record
+        );
+        fs::write(&record.path, &audio).expect("restore fixture WAV");
+        record.file_exists = true;
+        assert_eq!(store.get(&record.id).expect("restored record"), record);
+        assert_eq!(store.list().expect("refreshed history"), vec![record]);
+    }
+
+    #[test]
+    fn unknown_ids_fail_without_creating_export_or_mutating_history() {
+        let (_directory, store, record, audio) = fixture();
+        let exports = tempfile::tempdir().expect("export directory");
+        let destination = exports.path().join("unknown.wav");
+        assert_eq!(store.get("unknown"), Err(RECORD_NOT_FOUND_ERROR.to_owned()));
+        assert_eq!(
+            store.rename("unknown", "title"),
+            Err(RECORD_NOT_FOUND_ERROR.to_owned())
+        );
+        assert_eq!(store.delete("unknown"), Err(RECORD_NOT_FOUND_ERROR.to_owned()));
+        assert_eq!(
+            store.export("unknown", &destination),
+            Err(RECORD_NOT_FOUND_ERROR.to_owned())
+        );
+        assert!(!destination.exists());
+        assert_eq!(fs::read(&record.path).expect("original audio"), audio);
+        assert_eq!(store.list().expect("unchanged history"), vec![record]);
+    }
+
+    #[test]
+    fn export_copies_exact_bytes_replaces_confirmed_destination_and_preserves_source() {
+        let (_directory, store, record, audio) = fixture();
+        let exports = tempfile::tempdir().expect("export directory");
+        let destination = exports.path().join("chosen.WaV");
+        store.export(&record.id, &destination).expect("first export");
+        assert_eq!(fs::read(&destination).expect("exported WAV"), audio);
+        fs::write(&destination, b"previous user-approved destination").expect("old destination");
+        store.export(&record.id, &destination).expect("confirmed overwrite");
+        assert_eq!(fs::read(&destination).expect("replaced WAV"), audio);
+        assert_eq!(fs::read(&record.path).expect("source remains"), audio);
+        assert_eq!(store.get(&record.id).expect("unchanged record"), record);
+        assert_eq!(store.list().expect("unchanged history"), vec![record]);
+        assert_eq!(fs::read_dir(exports.path()).expect("export entries").count(), 1);
+    }
+
+    #[test]
+    fn export_rejects_invalid_and_managed_targets_without_changing_any_audio() {
+        let (_directory, store, record, audio) = fixture();
+        let exports = tempfile::tempdir().expect("export directory");
+        let other = store.save(b"other managed audio", "另一条", "voice", "").expect("other record");
+        let nested = store.audio_dir.join("nested");
+        fs::create_dir(&nested).expect("managed subdirectory");
+        let invalid = [
+            PathBuf::from("relative.wav"),
+            exports.path().join("not-wave.mp3"),
+            exports.path().join("absent").join("export.wav"),
+            PathBuf::from(&record.path),
+            PathBuf::from(&other.path),
+            nested.join("export.wav"),
+        ];
+        for destination in invalid {
+            assert!(store.export(&record.id, &destination).is_err(), "{destination:?}");
+        }
+        assert!(!nested.join("export.wav").exists());
+        assert!(fs::read_dir(exports.path()).expect("export directory").next().is_none());
+        assert_eq!(fs::read(&record.path).expect("source remains"), audio);
+        assert_eq!(fs::read(&other.path).expect("other managed audio remains"), b"other managed audio");
+        assert_eq!(store.get(&record.id).expect("source record"), record);
+        assert_eq!(store.get(&other.id).expect("other record"), other);
+    }
+
+    #[test]
+    fn failed_export_preserves_existing_destination_and_cleans_its_temporary_file() {
+        let (_directory, store, record, audio) = fixture();
+        let exports = tempfile::tempdir().expect("export directory");
+        let destination = exports.path().join("existing.wav");
+        fs::write(&destination, b"keep exported copy").expect("existing destination");
+        fs::remove_file(&record.path).expect("remove source fixture");
+        assert!(store.export(&record.id, &destination).is_err());
+        assert_eq!(fs::read(&destination).expect("preserved destination"), b"keep exported copy");
+
+        fs::write(&record.path, &audio).expect("restore source");
+        // Publishing a regular temporary file onto a directory must fail on
+        // every supported platform, after the streamed copy has completed.
+        let directory_target = exports.path().join("directory.wav");
+        fs::create_dir(&directory_target).expect("directory collision");
+        let child = directory_target.join("keep.txt");
+        fs::write(&child, b"keep child").expect("directory contents");
+        assert!(store.export(&record.id, &directory_target).is_err());
+        assert_eq!(fs::read(&child).expect("directory content preserved"), b"keep child");
+        assert_eq!(fs::read(&destination).expect("previous destination remains"), b"keep exported copy");
+        assert_eq!(fs::read(&record.path).expect("source remains"), audio);
+        assert_eq!(store.get(&record.id).expect("record unchanged"), record);
+        assert_eq!(fs::read_dir(exports.path()).expect("no abandoned temporary").count(), 2);
+    }
+
+    #[test]
+    fn delete_removes_only_selected_record_and_file_not_exports_or_live_pcm() {
+        let (_directory, store, record, audio) = fixture();
+        let exports = tempfile::tempdir().expect("export directory");
+        let destination = exports.path().join("exported.wav");
+        store.export(&record.id, &destination).expect("export fixture");
+        let other = store.save(b"keep other audio", "另一条", "voice", "").expect("other record");
+        let mut pending = store.begin_stream("流式配音", "voice", "").expect("live stream");
+        pending.append(&[0x34, 0x12]).expect("pending PCM");
+        let part = pending.part_path.clone();
+        let partial_bytes = fs::read(&part).expect("pending bytes");
+        let unrelated_part = store.audio_dir.join("unrelated.part");
+        fs::write(&unrelated_part, b"unrelated partial").expect("unrelated partial");
+
+        store.delete(&record.id).expect("delete managed audio");
+
+        assert!(!Path::new(&record.path).exists());
+        assert_eq!(store.get(&record.id), Err(RECORD_NOT_FOUND_ERROR.to_owned()));
+        assert_eq!(store.list().expect("remaining history"), vec![other]);
+        assert_eq!(fs::read(&destination).expect("export remains"), audio);
+        assert_eq!(fs::read(&part).expect("live partial remains"), partial_bytes);
+        assert_eq!(fs::read(&unrelated_part).expect("unrelated partial remains"), b"unrelated partial");
+        pending.append(&[0, 0]).expect("live stream still writable");
+        let completed = pending.finish().expect("live stream still commits");
+        assert!(store.get(&completed.id).expect("completed stream").file_exists);
+    }
+
+    #[test]
+    fn missing_audio_record_can_be_permanently_deleted() {
+        let (_directory, store, record, _) = fixture();
+        fs::remove_file(&record.path).expect("remove fixture WAV");
+        assert!(!store.get(&record.id).expect("missing record").file_exists);
+        store.delete(&record.id).expect("delete missing-file record");
+        assert_eq!(store.get(&record.id), Err(RECORD_NOT_FOUND_ERROR.to_owned()));
+        assert!(store.list().expect("empty history").is_empty());
+        assert_eq!(store.delete(&record.id), Err(RECORD_NOT_FOUND_ERROR.to_owned()));
+    }
+
+    #[test]
+    fn failed_sql_delete_leaves_original_audio_and_record_intact() {
+        let (_directory, store, record, audio) = fixture();
+        let connection = store.connect().expect("database fixture");
+        connection
+            .execute_batch(
+                "CREATE TRIGGER reject_delete AFTER DELETE ON speech_history
+                 BEGIN SELECT RAISE(ABORT, 'reject delete fixture'); END;",
+            )
+            .expect("reject deletion");
+        assert_eq!(store.delete(&record.id), Err(DATABASE_ERROR.to_owned()));
+        assert_eq!(fs::read(&record.path).expect("SQL failure keeps audio"), audio);
+        assert_eq!(store.get(&record.id).expect("SQL failure keeps record"), record);
+
+        connection
+            .execute_batch(
+                "DROP TRIGGER reject_delete;
+                 CREATE TRIGGER ignore_delete BEFORE DELETE ON speech_history
+                 BEGIN SELECT RAISE(IGNORE); END;",
+            )
+            .expect("ignore deletion without deleting the row");
+        assert_eq!(store.delete(&record.id), Err(DATABASE_ERROR.to_owned()));
+        assert_eq!(fs::read(&record.path).expect("ignored SQL keeps audio"), audio);
+        assert_eq!(store.get(&record.id).expect("ignored SQL keeps record"), record);
+    }
+
+    #[test]
+    fn corrupted_database_paths_cannot_escape_audio_owner_or_touch_live_parts() {
+        let (directory, store, record, audio) = fixture();
+        let external = directory.path().join("outside.wav");
+        fs::write(&external, b"external audio").expect("external fixture");
+        let live_part = store.audio_dir.join("live.part");
+        fs::write(&live_part, b"live PCM").expect("live PCM fixture");
+        let exports = tempfile::tempdir().expect("export directory");
+        let destination = exports.path().join("chosen.wav");
+        fs::write(&destination, b"previous export").expect("previous export");
+        let connection = store.connect().expect("database fixture");
+        let invalid_names = [
+            "../outside.wav".to_owned(),
+            external.to_string_lossy().into_owned(),
+            "nested/outside.wav".to_owned(),
+            "nested\\outside.wav".to_owned(),
+            "speech:alternate.wav".to_owned(),
+            "live.part".to_owned(),
+        ];
+        for file_name in invalid_names {
+            connection
+                .execute(
+                    "UPDATE speech_history SET file_name = ?1 WHERE id = ?2",
+                    params![file_name, record.id],
+                )
+                .expect("corrupted path fixture");
+            assert!(store.get(&record.id).is_err(), "{file_name}");
+            assert!(store.rename(&record.id, "must not change").is_err(), "{file_name}");
+            assert!(store.delete(&record.id).is_err(), "{file_name}");
+            assert!(store.export(&record.id, &destination).is_err(), "{file_name}");
+        }
+        connection
+            .execute(
+                "UPDATE speech_history SET file_name = ?1 WHERE id = ?2",
+                params![record.file_name, record.id],
+            )
+            .expect("restore fixture path");
+        assert_eq!(store.get(&record.id).expect("record preserved"), record);
+        assert_eq!(fs::read(&record.path).expect("managed source preserved"), audio);
+        assert_eq!(fs::read(&external).expect("external source preserved"), b"external audio");
+        assert_eq!(fs::read(&live_part).expect("live PCM preserved"), b"live PCM");
+        assert_eq!(fs::read(&destination).expect("previous export preserved"), b"previous export");
+    }
+
+    #[test]
+    fn replacing_audio_with_a_directory_is_not_treated_as_missing_for_delete() {
+        let (_directory, store, record, audio) = fixture();
+        fs::remove_file(&record.path).expect("remove fixture WAV");
+        fs::create_dir(&record.path).expect("unsafe source directory");
+        assert!(!store.get(&record.id).expect("nonplayable directory status").file_exists);
+        assert!(!store.list().expect("history still readable")[0].file_exists);
+        let child = Path::new(&record.path).join("keep.txt");
+        fs::write(&child, b"unrelated child").expect("directory fixture");
+        let exports = tempfile::tempdir().expect("export directory");
+        assert!(store.delete(&record.id).is_err());
+        assert!(store.export(&record.id, &exports.path().join("export.wav")).is_err());
+        assert_eq!(fs::read(&child).expect("child preserved"), b"unrelated child");
+        fs::remove_file(child).expect("remove fixture child");
+        fs::remove_dir(&record.path).expect("remove fixture directory");
+        fs::write(&record.path, &audio).expect("restore fixture WAV");
+        assert_eq!(store.get(&record.id).expect("row preserved"), record);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unlink_failure_rolls_back_deleted_row_and_preserves_audio() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (_directory, store, record, audio) = fixture();
+        // Allow reads but deny FILE_SHARE_DELETE, deterministically blocking
+        // unlink without blocking SQLite or the metadata safety checks.
+        let locked = OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&record.path)
+            .expect("lock fixture against deletion");
+        let deletion = store.delete(&record.id);
+        drop(locked);
+        assert!(deletion.is_err());
+        assert_eq!(fs::read(&record.path).expect("unlink failure keeps audio"), audio);
+        assert_eq!(store.get(&record.id).expect("unlink failure rolls back row"), record);
+        store.delete(&record.id).expect("retry after releasing file lock");
+        assert_eq!(store.get(&record.id), Err(RECORD_NOT_FOUND_ERROR.to_owned()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_atomic_overwrite_keeps_old_destination_and_cleans_temporary() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (_directory, store, record, audio) = fixture();
+        let exports = tempfile::tempdir().expect("export directory");
+        let destination = exports.path().join("existing.wav");
+        fs::write(&destination, b"old destination").expect("destination fixture");
+        let locked = OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&destination)
+            .expect("lock destination against replacement");
+        let exported = store.export(&record.id, &destination);
+        drop(locked);
+        assert!(exported.is_err());
+        assert_eq!(fs::read(&destination).expect("old destination preserved"), b"old destination");
+        assert_eq!(fs::read(&record.path).expect("source preserved"), audio);
+        assert_eq!(store.get(&record.id).expect("record preserved"), record);
+        assert_eq!(fs::read_dir(exports.path()).expect("no temporary left").count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_source_and_owned_directory_alias_are_refused_without_external_mutation() {
+        use std::os::unix::fs::symlink;
+
+        let (_directory, store, record, audio) = fixture();
+        let exports = tempfile::tempdir().expect("export directory");
+        let external = exports.path().join("external.wav");
+        fs::write(&external, b"external audio").expect("external fixture");
+        fs::remove_file(&record.path).expect("remove fixture source");
+        symlink(&external, &record.path).expect("symlink source");
+        assert!(!store.get(&record.id).expect("nonplayable symlink status").file_exists);
+        assert!(!store.list().expect("history still readable")[0].file_exists);
+        let destination = exports.path().join("chosen.wav");
+        assert!(store.export(&record.id, &destination).is_err());
+        assert!(store.delete(&record.id).is_err());
+        assert!(fs::symlink_metadata(&record.path).expect("source link preserved").file_type().is_symlink());
+        assert_eq!(fs::read(&external).expect("external source preserved"), b"external audio");
+        assert!(!destination.exists());
+
+        fs::remove_file(&record.path).expect("remove fixture link");
+        fs::write(&record.path, &audio).expect("restore managed audio");
+        let alias = exports.path().join("managed-alias");
+        symlink(&store.audio_dir, &alias).expect("directory alias");
+        assert!(store.export(&record.id, &alias.join("new.wav")).is_err());
+        assert!(!store.audio_dir.join("new.wav").exists());
+        assert_eq!(store.get(&record.id).expect("record unchanged"), record);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_atomically_replaces_destination_symlink_without_following_it() {
+        use std::os::unix::fs::symlink;
+
+        let (_directory, store, record, audio) = fixture();
+        let exports = tempfile::tempdir().expect("export directory");
+        let destination = exports.path().join("symlink.wav");
+        symlink(&record.path, &destination).expect("destination pointing at managed source");
+        store.export(&record.id, &destination).expect("replace confirmed destination link");
+        assert!(!fs::symlink_metadata(&destination).expect("published WAV").file_type().is_symlink());
+        assert_eq!(fs::read(&destination).expect("export bytes"), audio);
+        assert_eq!(fs::read(&record.path).expect("source never truncated"), audio);
+        assert_eq!(store.get(&record.id).expect("record unchanged"), record);
     }
 }

@@ -187,6 +187,34 @@ impl SpeechGeneration {
             .await
             .map_err(|_| "历史记录读取任务异常结束".to_owned())?
     }
+
+    pub async fn get_record(&self, id: String) -> Result<SpeechRecord, String> {
+        let history = self.history.clone();
+        tokio::task::spawn_blocking(move || history.get(&id))
+            .await
+            .map_err(|_| "历史记录读取任务异常结束".to_owned())?
+    }
+
+    pub async fn rename_record(&self, id: String, title: String) -> Result<SpeechRecord, String> {
+        let history = self.history.clone();
+        tokio::task::spawn_blocking(move || history.rename(&id, &title))
+            .await
+            .map_err(|_| "历史记录重命名任务异常结束".to_owned())?
+    }
+
+    pub async fn delete_record(&self, id: String) -> Result<(), String> {
+        let history = self.history.clone();
+        tokio::task::spawn_blocking(move || history.delete(&id))
+            .await
+            .map_err(|_| "历史记录删除任务异常结束".to_owned())?
+    }
+
+    pub async fn export_record(&self, id: String, destination: PathBuf) -> Result<(), String> {
+        let history = self.history.clone();
+        tokio::task::spawn_blocking(move || history.export(&id, &destination))
+            .await
+            .map_err(|_| "音频导出任务异常结束".to_owned())?
+    }
 }
 
 #[derive(Clone, Default)]

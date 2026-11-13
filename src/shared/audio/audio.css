@@ -1,0 +1,53 @@
+.audio-file-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.audio-preview { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+
+.listening-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  gap: 14px;
+  justify-content: center;
+  text-align: center;
+  min-height: 250px;
+  padding: 28px 10px;
+  color: #686d69;
+}
+.listening-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  background: #e7e8e4;
+  color: #737b70;
+  font-size: 26px;
+}
+.listening-area .ant-typography { max-width: 100%; overflow-wrap: anywhere; }
+.preview-status.ant-typography { font-size: 13px; }
+.player-card { min-width: 0; padding: 20px; background: #fff; border-radius: 14px; }
+.audio-file-info { margin-bottom: 16px; }
+.audio-file-info > :first-child { min-width: 0; flex: 1; }
+.audio-file-info > :last-child { flex-shrink: 0; font-size: 12px; }
+.saved-audio-path { margin-bottom: 20px; font-size: 12px; }
+.saved-audio-path summary { width: fit-content; color: #687269; cursor: pointer; }
+.audio-path.ant-typography { display: block; margin-top: 10px; overflow-wrap: anywhere; font-size: 12px; user-select: text; }
+.player-card audio { display: block; width: 100%; max-width: 100%; }
+.player-card .ant-alert { margin-top: 12px; overflow-wrap: anywhere; }
+.local-import { display: flex; justify-content: center; margin-top: 20px; }
+
+.saved-audio-path summary:focus-visible {
+  outline: 1px solid #50765d;
+  outline-offset: -1px;
+  transition: none;
+}
+
+@media (max-width: 960px) {
+  .listening-area { flex: 0; }
+}

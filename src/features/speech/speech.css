@@ -1,0 +1,55 @@
+.editor-toolbar,
+.editor-caption,
+.setting-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.workspace {
+  overflow: hidden;
+  background: #fff;
+  border-radius: 16px;
+}
+.workspace { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+.editor-panel { min-width: 0; padding: 26px; }
+
+.editor-toolbar { margin: 0 0 12px; gap: 8px; }
+.editor-toolbar > div { flex-shrink: 0; }
+.editor-toolbar label,
+.setting-label label { font-weight: 500; }
+.speech-input.ant-input { min-height: 300px; padding: 16px; resize: vertical; line-height: 1.9; }
+.editor-caption { justify-content: flex-end; margin-top: 8px; font-size: 12px; }
+.model-settings { display: flex; flex-direction: column; gap: 18px; margin-top: 24px; }
+.setting-label { margin-bottom: 10px; }
+.voice-select { width: 100%; }
+.generation-status:not(:empty) { margin: 20px 0 16px; }
+.environment-note.ant-typography { font-size: 12px; line-height: 1.7; }
+.generation-error { margin-top: 16px; }
+.generation-error .ant-alert-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.generate-button { display: block; margin-top: 24px; box-shadow: none; }
+
+.generation-cancel { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.generation-cancel > .ant-typography { font-size: 12px; }
+.realtime-player { padding: 20px; margin: 0 0 20px; border-radius: 14px; background: #e8ebe5; }
+.realtime-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.realtime-heading .ant-tag { margin-inline-end: 0; }
+.realtime-generation.ant-typography { margin: 12px 0 16px; color: #63745e; font-size: 13px; }
+.realtime-times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+.realtime-times dt { color: #7b8775; font-size: 12px; }
+.realtime-times dd { margin: 6px 0 0; color: #375c43; font-variant-numeric: tabular-nums; }
+.realtime-volume { display: flex; align-items: center; gap: 8px; }
+.realtime-volume .ant-slider { flex: 1; min-width: 48px; }
+.realtime-hint.ant-typography { display: block; margin-top: 12px; font-size: 12px; line-height: 1.7; }
+
+@media (max-width: 960px) {
+  .editor-panel { padding: 22px; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 640px) {
+  .editor-panel { padding: 20px; }
+  .speech-input.ant-input { min-height: 240px; }
+  .setting-label { flex-wrap: wrap; }
+}

@@ -1,0 +1,6 @@
+@import "./workbench-layout.css";
+@import "../features/history/history.css";
+@import "../features/speech/speech.css";
+@import "../features/audio-edit/audio-edit.css";
+@import "../shared/audio/audio.css";
+@import "../shared/styles/controls.css";

@@ -98,28 +98,18 @@ npm run tauri build  # 构建桌面应用及安装包
 
 ## 模块边界
 
-- `src/App.tsx`：通用容器接口 `AppProps`，只接收 `children`、`className`、`style` 等原生容器属性；没有菜单、页面、导航或业务样式依赖。
-- `src/AudioWorkbench.tsx`：当前音频应用的使用方，组合默认侧栏、页面、弹窗和控制器。`main.tsx` 挂载它，默认布局样式位于 `AudioWorkbench.css`。
-- `src/hooks/useAudioHistory.ts`：按功能隔离的历史读取、选择、操作锁和并发快照；通过回调通知使用方更新预览，不依赖布局、播放器或草稿。
-- `src/hooks/useRecordNotifications.ts`：按记录隔离的通知状态。
-- `src/hooks/useSpeechDrafts.ts`：两个配音页的草稿、音频来源和 Blob 生命周期。
-- `src/hooks/useSpeechGeneration.ts`：配置、生成状态、重复提交保护、流式会话与取消；成功后返回记录给使用方。
-- `src/editor/types.ts`：素材／片段／轨道、编辑视图接口与 `AudioEditPort` 端口；不依赖 React 或 Tauri。
-- `src/editor/timeline.ts`：纯时间线规则、采样帧校验、碰撞／吸附、手势候选、提交与撤销快照。
-- `src/hooks/useAudioEditor.ts`：接收注入的 `AudioEditPort`，管理会话素材、编辑状态、撤销及异步试听／保存，不导入原生 API。
-- `src/hooks/useTimelineGesture.ts`：将指针坐标、滚动和缩放转换为时间线手势；取消不修改正式工程。
-- `src/components/AudioEditor.tsx`：只依赖编辑视图契约，展示素材库、所选属性和统一时间线。
-- `src/components/HistoryRecordMenu.tsx`：独立历史右键菜单，接收记录和操作回调，不调用原生 API。
-- `src/components/WorkbenchSidebar.tsx`：默认侧栏的展示与折叠状态；导航行为由使用方传入。
-- `src/components/HistoryRecordDialogs.tsx`：独立重命名／删除弹窗，管理表单和确认生命周期。
-- `src/components/NoticeMessage.tsx`、`RecordNotifications.tsx`、`SpeechServiceStatus.tsx`：通知及服务状态展示，不承担业务操作。
-- `src/components/HistoryDetail.tsx`：只展示记录、通知和播放器，不再管理菜单、表单或弹窗。
-- `src/components/SpeechWorkspace.tsx`：配音表单与试听视图；业务状态和操作由使用方传入。
-- `src/api/speech.ts`：类型化的原生命令与 Channel 入口。
-- `src/api/audioEdit.ts`：`AudioEditPort` 的 Tauri 适配器；由 `AudioWorkbench` 创建并注入控制器，原生命令不进入时间线规则和视图。
-- `src/audio/PcmPlayer.ts`：Web Audio 的 PCM 转换、排队、播放时钟、音量与资源释放，不调用模型或保存历史。
-- `src/components/RealtimeAudioPlayer.tsx`、`AudioPreview.tsx`：实时和文件播放展示。
-- `src/types.ts`：记录、预览、草稿、通知与历史操作的共享数据契约。
+- `src/app/AudioWorkbench.tsx`：应用装配，组合功能控制器、导航、页面与弹窗；草稿、编辑工程和两个独立历史实例均位于稳定的装配层，不随功能页面卸载。
+- `src/app/WorkbenchLayout.tsx`：工作台布局插槽；`FeatureNavigation.tsx` 和 `WorkbenchSidebar.tsx` 负责导航展示，操作通过回调传入。
+- `src/app/theme.ts`：Ant Design 主题；`main.tsx` 只挂载应用并配置 Provider。
+- `src/features/history/`：公共记录类型、历史 API、记录锁／revision 控制器和记录通知；`HistoryList`、详情、菜单、弹窗就近存放，配音与编辑复用同一套实现但保持独立状态。
+- `src/features/speech/`：配音类型、默认参数、原生命令与 Channel、双草稿及生成控制器、配音表单和实时播放器；不经配音 API 访问历史。
+- `src/features/audio-edit/`：编辑契约、原生 API 适配器、纯时间线规则、编辑／手势控制器及拆分后的素材库、属性面板和时间线组件。原生命令仅存在于 `api.ts`，控制器接收注入的 `AudioEditPort`。
+- `src/shared/audio/`：通用文件试听、PCM 排队播放和预览类型；不处理生成请求或历史持久化。
+- `src/shared/components/`：通用容器 `App` 与通知展示；`shared/types.ts` 只存放真正跨功能的通知类型。
+- `src/shared/errors/appError.ts`、`shared/tauri/invoke.ts`：错误码／错误解析和统一原生调用边界，行为测试与错误模块就近存放。
+- `src/app/workbench.css`：唯一的工作台样式入口，组合布局、共享音频／控件和各功能样式；布局与功能各自维护响应式规则，保留原有外观和时间线内部滚动。
+
+功能模块内部的 hooks、组件与实现就近组织；跨功能仅依赖公开的数据契约或共享能力，`shared` 不反向依赖功能模块。目录调整不引入全局状态库、前端依赖注入容器或旧路径兼容转发。
 - `src-tauri/src/client/mimo/mimo_client.rs`：MiMo 请求构造、鉴权、状态码处理及普通 WAV 响应；由配置模块初始化并注入生成服务。
 - `src-tauri/src/client/mimo/model.rs`：MiMo 非流式请求／响应结构，仅在客户端模块内部使用。
 - `src-tauri/src/client/mimo/stream.rs`：增量 SSE 解码、音频 Base64 解码、采样对齐与结束校验。
@@ -138,7 +128,7 @@ npm run tauri build  # 构建桌面应用及安装包
 
 ```tsx
 import type { ReactNode } from "react";
-import App from "./src/App";
+import App from "./src/shared/components/App";
 
 interface ConsumerLayoutProps {
   navigation: ReactNode;
@@ -209,7 +199,8 @@ Windows 默认音频目录为 `%APPDATA%\com.audio-workbench.app\audio`。返回
 - 重构后真实整段生成、保存和历史回听正常。
 - `cargo test --manifest-path src-tauri/Cargo.toml --lib`：Windows 下 62 个测试通过，覆盖 SSE／任务、历史分类迁移与隔离、解码／重采样、裁剪／拼接／混音及失败清理。
 - `npm run build` 通过，仍有单包超过 500 KB 的体积提示。
-- `node --experimental-strip-types --test src/editor/timeline.test.mjs`：20 个纯时间线行为测试通过，覆盖同轨碰撞、跨轨重叠、吸附、裁剪边界、帧精度、取消、过期手势及一次提交／撤销。
+- `node --experimental-strip-types --test src/features/audio-edit/timeline.test.mjs src/shared/errors/appError.test.mjs`：纯时间线与错误处理行为测试，覆盖同轨碰撞、跨轨重叠、吸附、裁剪边界、帧精度、取消、过期手势、一次提交／撤销及错误码判定。
+- 前端功能模块整理后，1200×860／760×600 的配音与编辑四种布局状态与整理前的尺寸、间距及背景计算结果一致，均无整页横向溢出；隔离桌面实例验证双草稿与编辑工程跨功能保留、原生导入、拖入候选提交、精确裁剪、复制／撤销／重做、0.5 秒试听及成品保存／重命名／删除，未调用模型。
 - 依赖反转重构后，在隔离的真实桌面实例验证素材导入不自动创建片段、重复拖入、首尾吸附、撞片拒绝、Esc 回滚、跨轨重叠、边缘连续滚动、缩放锚点与一次撤销／重做；0.25–0.75 秒片段试听为 0.5 秒，混合时间线可试听并保存。1200×860 和 760×600 无整页水平溢出；窄窗口素材可直接拖至时间线。
 - 界面精简后，真实桌面实例验证卡片浮层与波形候选切换、区域外放下及 Esc 清理、同轨重叠拒绝、右键／Shift+F10 菜单、复制快捷键与撤销、菜单删除、工具栏试听和保存；窄窗口拖动时外层工作区可随边缘持续滚动。
 - 新进程不恢复会话素材和片段，但能读取并播放已保存的编辑 WAV；正常关闭验证实例仅清理该实例缓存，保留仍运行实例的缓存。本次未调用收费模型。

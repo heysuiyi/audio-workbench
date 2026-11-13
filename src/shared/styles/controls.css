@@ -1,0 +1,45 @@
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.preview-panel { min-width: 0; padding: 26px; }
+.preview-panel {
+  display: flex;
+  flex-direction: column;
+  background: #f4f4f2;
+}
+
+.section-heading { margin-bottom: 24px; }
+.section-heading h3.ant-typography { margin: 0; font-size: 15px; font-weight: 500; }
+
+.workbench .ant-alert { border: 0; }
+.workbench .ant-btn { border-color: transparent; box-shadow: none; }
+.workbench .ant-input-filled,
+.workbench .ant-select-filled {
+  border-color: transparent;
+  transition: none;
+  animation: none;
+}
+.workbench .ant-input-filled:focus,
+.workbench .ant-input-filled:focus-within {
+  border-color: #a9bba0;
+  outline: none;
+  box-shadow: none;
+}
+.workbench .ant-select-focused { outline: 1px solid #a9bba0; outline-offset: -1px; }
+.workbench .ant-btn:not(:disabled):focus-visible {
+  outline: 1px solid #50765d;
+  outline-offset: -1px;
+  transition: none;
+}
+
+@media (max-width: 960px) {
+  .preview-panel { padding: 22px; }
+}
+
+@media (max-width: 640px) {
+  .preview-panel { padding: 20px; }
+}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { errorMessage, isCancelled } from "../errors";
 import {
   acknowledgeSpeechAudio,
   cancelSpeech,
@@ -56,11 +57,7 @@ type GenerationSession = {
   error: string;
 };
 
-function errorMessage(error: unknown): string {
-  return typeof error === "string" ? error
-    : error instanceof Error ? error.message
-      : "生成失败，请检查 MiMo 服务配置及网络连接。";
-}
+const GENERATION_ERROR_FALLBACK = "生成失败，请检查 MiMo 服务配置及网络连接。";
 
 function createSession(mode: SpeechGenerationMode): GenerationSession {
   let resolveTaskId!: (taskId: string | null) => void;
@@ -127,7 +124,7 @@ export function useSpeechGeneration(): SpeechGenerationController {
       })
       .catch((error: unknown) => {
         if (isCurrent(session)) {
-          setGenerationError(session.error || `取消生成失败：${errorMessage(error)}`);
+          setGenerationError(session.error || `取消生成失败：${errorMessage(error, GENERATION_ERROR_FALLBACK)}`);
         }
         return false;
       })
@@ -139,7 +136,7 @@ export function useSpeechGeneration(): SpeechGenerationController {
 
   function failPreview(session: GenerationSession, error: unknown): void {
     if (session.error || session.nativeSettled) return;
-    session.error = errorMessage(error);
+    session.error = errorMessage(error, GENERATION_ERROR_FALLBACK);
     if (isCurrent(session)) setGenerationError(session.error);
     void cancelSession(session);
   }
@@ -258,12 +255,12 @@ export function useSpeechGeneration(): SpeechGenerationController {
       if (isCurrent(session)) setPhase("completed");
       return isCurrent(session) && !session.cancelAccepted ? record : null;
     } catch (error) {
-      const cancelled = errorMessage(error) === "已取消生成" || session.cancelAccepted;
+      const cancelled = isCancelled(error) || session.cancelAccepted;
       session.phase = session.error || !cancelled ? "failed" : "cancelled";
       session.player?.stop();
       if (isCurrent(session)) {
         setPhase(session.phase);
-        setGenerationError(session.error || (cancelled ? "" : errorMessage(error)));
+        setGenerationError(session.error || (cancelled ? "" : errorMessage(error, GENERATION_ERROR_FALLBACK)));
       }
       return null;
     } finally {

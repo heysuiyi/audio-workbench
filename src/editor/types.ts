@@ -1,3 +1,4 @@
+import type { AppErrorPayload } from "../errors";
 import type { AudioRecord, AudioRecordKind, Notice } from "../types";
 
 export const SAMPLE_RATE = 48_000;
@@ -43,7 +44,8 @@ export interface TimelineGesture {
   snapFrame: number | null;
 }
 export interface EditPreview { previewId: string; path: string; clipped: boolean }
-export interface AudioImportResult { sources: AudioSource[]; errors: { name: string; message: string }[] }
+export type AudioImportError = { name: string } & AppErrorPayload;
+export interface AudioImportResult { sources: AudioSource[]; errors: AudioImportError[] }
 export interface SavedAudioEdit { record: AudioRecord; clipped: boolean }
 
 /** Native operations are supplied by the composition root, never imported by editor rules. */

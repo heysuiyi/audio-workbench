@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { errorMessage } from "../errors";
 import {
   deleteAudioRecord,
   exportAudioRecord,
@@ -33,10 +34,6 @@ export interface AudioHistoryController {
   renameRecord: (id: string, title: string) => Promise<boolean>;
   exportRecord: (id: string) => Promise<void>;
   deleteRecord: (record: AudioRecord) => Promise<boolean>;
-}
-
-function errorMessage(error: unknown): string {
-  return typeof error === "string" ? error : error instanceof Error ? error.message : "操作失败，请重试。";
 }
 
 export function useAudioHistory(kind: AudioRecordKind, options?: AudioHistoryOptions): AudioHistoryController {
@@ -126,9 +123,9 @@ export function useAudioHistory(kind: AudioRecordKind, options?: AudioHistoryOpt
     }
   }, [finishRecordAction, refreshRecord]);
 
-  const refreshAfterFailure = useCallback(async (id: string, error: unknown): Promise<void> => {
+  const refreshAfterFailure = useCallback(async (id: string, failureMessage: string): Promise<void> => {
     if (!mounted.current) return;
-    let message = errorMessage(error);
+    let message = failureMessage;
     try {
       await readCurrentRecord(id);
     } catch (refreshError: unknown) {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorMessage } from "../errors";
 import type { AudioRecord, AudioRecordKind, Notice } from "../types";
 import type {
   AudioEditPort, AudioEditorController, AudioSource, ClipDraft, ClipField, EditClip,
@@ -9,10 +10,6 @@ import {
   draftForClip, evaluateDraft, hasErrors, redoTimeline, undoTimeline, updateTimelineGesture,
   type GestureSession, type TimelineHistory, type TimelineSnapshot,
 } from "../editor/timeline";
-
-function message(error: unknown): string {
-  return typeof error === "string" ? error : error instanceof Error ? error.message : "操作失败，请重试。";
-}
 
 /** Owns session state; all native work is supplied by the composition root. */
 export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecord) => void): AudioEditorController {
@@ -113,7 +110,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       addSources(result.sources);
       setImportErrors(result.errors.map((error) => `${error.name}：${error.message}`));
     } catch (error) {
-      if (mounted.current && generation === lifetime.current) setImportErrors([message(error)]);
+      if (mounted.current && generation === lifetime.current) setImportErrors([errorMessage(error)]);
     } finally {
       importLock.current = false;
       if (mounted.current && generation === lifetime.current) setImporting(false);
@@ -130,7 +127,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       if (!mounted.current || generation !== lifetime.current) { releaseSource(source.id); return; }
       addSources([source]);
     } catch (error) {
-      if (mounted.current && generation === lifetime.current) setImportErrors([message(error)]);
+      if (mounted.current && generation === lifetime.current) setImportErrors([errorMessage(error)]);
     } finally {
       importLock.current = false;
       if (mounted.current && generation === lifetime.current) setImporting(false);
@@ -262,7 +259,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       if (result.clipped) setNotice({ type: "error", message: "试听发生削波，请降低片段音量后重新试听或保存。" });
     } catch (error) {
       if (mounted.current && generation === lifetime.current && request === revision.current)
-        setNotice({ type: "error", message: `试听失败：${message(error)}` });
+        setNotice({ type: "error", message: `试听失败：${errorMessage(error)}` });
     } finally {
       if (mounted.current && generation === lifetime.current && request === revision.current) setRendering(false);
     }
@@ -282,7 +279,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       setNotice({ type: result.clipped ? "error" : "success", message: result.clipped
         ? "已保存到编辑历史，但成品发生削波；可降低片段音量后重新保存。" : "已保存到编辑历史。" });
     } catch (error) {
-      if (mounted.current && generation === lifetime.current) setNotice({ type: "error", message: `保存失败：${message(error)}` });
+      if (mounted.current && generation === lifetime.current) setNotice({ type: "error", message: `保存失败：${errorMessage(error)}` });
     } finally {
       saveLock.current = false;
       if (mounted.current && generation === lifetime.current) setSaving(false);

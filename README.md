@@ -2,6 +2,28 @@
 
 用于练习可组合音频组件的桌面项目，使用 Tauri 2、React、TypeScript、Vite 和 Ant Design。
 
+## 原生端代码组织
+
+`src-tauri/src/lib.rs` 仅声明模块并保留桌面／移动端共用的 `run` 入口，启动装配集中在 `config/`：
+
+- `config/mod.rs`：组合配置并启动 Tauri。
+- `plugin_config.rs`：注册原生插件。
+- `database_config.rs`：确定 SQLite 路径并执行启动迁移。
+- `mimo_config.rs`：创建 HTTP 客户端并提供按请求读取的密钥，保留进程环境变量优先、Windows 用户环境变量回退。
+- `service_config.rs`：初始化服务并注入 Tauri 状态。
+- `command_config.rs`：统一注册前端命令，保持命令名称、参数和成功返回结构不变。
+- `lifecycle_config.rs`：窗口销毁时取消生成任务并清理编辑会话。
+
+命令实现位于 `controller/`，按配音、音频编辑、历史管理分为三个 Controller，保留原生对话框和 IPC 通道适配，由 `config/command_config.rs` 统一注册。`service/speech/` 负责配音生成与任务控制，`service/audio_edit/` 负责编辑流程、会话资源及音频处理，`service/history/` 负责历史规则与数据库／文件事务编排。跨层数据类型集中在 `model/`。`database/` 封装连接工厂与启动迁移；`repository/` 仅处理 SQL、参数绑定和记录映射，不操作文件、不创建连接或提交事务。目录安全、文件导出和 WAV 临时资源位于 `storage/audio/`。配音、编辑及历史命令共用同一个历史服务。每次操作仍独立打开 SQLite 连接，不引入连接池或全局连接锁。`setup` 和 `invoke_handler` 分别只在一处注册。
+
+## 错误处理
+
+原生端各层使用 `error/` 中的 `AppError` 与 `AppResult`；错误码在失败发生处确定，不根据提示文字推断。命令失败统一返回 `{ "code": "audio_not_found", "message": "音频文件不存在或不可用，请刷新状态" }`，前端调用边界将其规范化为应用错误。取消生成通过 `cancelled` 错误码识别，不依赖中文提示。
+
+底层 IO、SQLite、网络和解码错误保留为内部原因，不进入 IPC 消息；前端不接收原始路径、SQL、请求 URL 或认证细节。批量导入保留成功素材，每个失败项返回 `{ name, code, message }`。未知或非结构化的原生调用错误使用通用提示，不直接展示诊断文本。
+
+各功能仍负责自己的提示、状态恢复和资源释放，不增加全局弹窗；数据库事务和文件清理规则不变。此机制不捕获或吞掉程序缺陷导致的 panic；发布构建仍使用 `panic = "abort"`。
+
 ## 页面与能力
 
 最左侧功能导航提供文生音和音频编辑入口，两个功能的历史记录彼此独立。文生音侧栏：
@@ -98,12 +120,17 @@ npm run tauri build  # 构建桌面应用及安装包
 - `src/audio/PcmPlayer.ts`：Web Audio 的 PCM 转换、排队、播放时钟、音量与资源释放，不调用模型或保存历史。
 - `src/components/RealtimeAudioPlayer.tsx`、`AudioPreview.tsx`：实时和文件播放展示。
 - `src/types.ts`：记录、预览、草稿、通知与历史操作的共享数据契约。
-- `src-tauri/src/tts.rs`：MiMo 客户端、认证、共享请求构造、普通 WAV 响应。
-- `src-tauri/src/tts_stream.rs`：增量 SSE 解码、音频 Base64 解码、采样对齐与结束校验。
-- `src-tauri/src/generation.rs`：不依赖 Tauri 的生成任务，负责调用、取消／提交边界、包确认和历史持久化。
-- `src-tauri/src/audio_edit.rs`、`audio_edit_decode.rs`、`audio_edit_render.rs`：会话素材、解码／重采样与分块混音。
-- `src-tauri/src/history.rs`：SQLite 记录、WAV 保存、流式临时文件、重命名／导出／删除及文件归属校验。
-- `src-tauri/src/lib.rs`：薄命令适配、二进制通道与窗口关闭时取消任务。
+- `src-tauri/src/client/mimo/mimo_client.rs`：MiMo 请求构造、鉴权、状态码处理及普通 WAV 响应；由配置模块初始化并注入生成服务。
+- `src-tauri/src/client/mimo/model.rs`：MiMo 非流式请求／响应结构，仅在客户端模块内部使用。
+- `src-tauri/src/client/mimo/stream.rs`：增量 SSE 解码、音频 Base64 解码、采样对齐与结束校验。
+- `src-tauri/src/service/speech/speech_service.rs`：配音流程编排；`generation_task.rs` 管理取消／提交边界、任务生命周期和音频包确认。
+- `src-tauri/src/service/audio_edit/audio_edit_service.rs`：导入、试听、保存流程；`edit_session.rs` 管理素材缓存、试听资源和退出清理；`decoder.rs`、`renderer.rs` 分别负责解码／重采样和分块渲染。
+- `src-tauri/src/model/speech.rs`、`model/audio_edit.rs`：配音事件与编辑命令的数据契约，保持原序列化字段不变。
+- `src-tauri/src/service/history/history_service.rs`：历史规则、异步操作调度、旧记录导入及数据库／文件事务编排；行为测试独立于生产实现存放。
+- `src-tauri/src/storage/audio/audio_storage.rs`：受管音频目录、路径校验、旧 WAV 扫描、安全导出及普通音频文件写入。
+- `src-tauri/src/storage/audio/pending_speech.rs`、`pending_edit.rs`：临时 WAV 写入／校验、同目录硬链接无覆盖发布与资源释放；不依赖数据库，只有记录插入成功后服务才确认保留文件。
+- `src-tauri/src/controller/`：`speech_controller.rs` 适配配音命令与流式通道，`audio_edit_controller.rs` 适配编辑命令与原生导入对话框，`history_controller.rs` 适配两类历史管理与原生导出对话框；命令名、参数和成功返回值不变，失败返回统一的结构化错误。
+- `src-tauri/src/lib.rs`：模块声明与薄启动入口；启动和退出装配位于 `config/`。
 
 ### 由使用方定义布局
 

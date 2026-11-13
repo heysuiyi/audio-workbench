@@ -4,8 +4,9 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::{Buf, Bytes};
 use reqwest::Response;
 use serde::Deserialize;
+use crate::error::{AppError, AppResult, ErrorCode};
 
-use super::NETWORK_ERROR;
+use super::mimo_client::NETWORK_ERROR;
 
 pub(crate) const MAX_PCM_PACKET: usize = 48_000;
 const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
@@ -30,7 +31,7 @@ impl PcmStream {
         }
     }
 
-    pub(crate) async fn next_packet(&mut self) -> Result<Option<Vec<u8>>, String> {
+    pub(crate) async fn next_packet(&mut self) -> AppResult<Option<Vec<u8>>> {
         loop {
             if let Some(packet) = self.pcm.take_packet() {
                 return Ok(Some(packet));
@@ -50,7 +51,7 @@ impl PcmStream {
                 .response
                 .chunk()
                 .await
-                .map_err(|_| NETWORK_ERROR.to_owned())?
+                .map_err(|error| AppError::with_source(ErrorCode::Network, NETWORK_ERROR, error))?
             {
                 Some(bytes) => self.incoming = bytes,
                 None => {
@@ -58,7 +59,7 @@ impl PcmStream {
                         self.pcm.event(&event)?;
                     }
                     if !self.pcm.finished {
-                        return Err(TRUNCATED_ERROR.to_owned());
+                        return Err(AppError::new(ErrorCode::InvalidResponse, TRUNCATED_ERROR));
                     }
                 }
             }
@@ -77,7 +78,7 @@ struct SseDecoder {
 
 impl SseDecoder {
     // Stop at one event, leaving later events in the HTTP chunk unread until ACK.
-    fn feed(&mut self, bytes: &[u8]) -> Result<(usize, Option<Vec<u8>>), String> {
+    fn feed(&mut self, bytes: &[u8]) -> AppResult<(usize, Option<Vec<u8>>)> {
         for (index, &byte) in bytes.iter().enumerate() {
             if self.skip_lf {
                 self.skip_lf = false;
@@ -92,7 +93,7 @@ impl SseDecoder {
                 }
             } else {
                 if self.line.len() + self.data.len() >= MAX_EVENT_BYTES {
-                    return Err("流式音频事件过大，无法安全处理".to_owned());
+                    return Err(AppError::new(ErrorCode::InvalidResponse, "流式音频事件过大，无法安全处理"));
                 }
                 self.line.push(byte);
             }
@@ -100,7 +101,7 @@ impl SseDecoder {
         Ok((bytes.len(), None))
     }
 
-    fn end_line(&mut self) -> Result<Option<Vec<u8>>, String> {
+    fn end_line(&mut self) -> AppResult<Option<Vec<u8>>> {
         // An optional UTF-8 BOM belongs only to the start of an SSE stream.
         let first_line = !self.seen_line;
         self.seen_line = true;
@@ -111,7 +112,8 @@ impl SseDecoder {
         } else {
             &self.line
         };
-        std::str::from_utf8(line).map_err(|_| STREAM_ERROR.to_owned())?;
+        std::str::from_utf8(line)
+            .map_err(|error| AppError::with_source(ErrorCode::InvalidResponse, STREAM_ERROR, error))?;
         if line.is_empty() {
             self.line.clear();
             return Ok(self.dispatch());
@@ -140,7 +142,7 @@ impl SseDecoder {
         Some(std::mem::take(&mut self.data))
     }
 
-    fn end(&mut self) -> Result<Option<Vec<u8>>, String> {
+    fn end(&mut self) -> AppResult<Option<Vec<u8>>> {
         if !self.line.is_empty() {
             if let Some(event) = self.end_line()? {
                 return Ok(Some(event));
@@ -160,14 +162,15 @@ struct PcmDecoder {
 }
 
 impl PcmDecoder {
-    fn event(&mut self, data: &[u8]) -> Result<(), String> {
+    fn event(&mut self, data: &[u8]) -> AppResult<()> {
         if data == b"[DONE]" {
             return self.complete();
         }
         let event: Envelope<'_> =
-            serde_json::from_slice(data).map_err(|_| STREAM_ERROR.to_owned())?;
+            serde_json::from_slice(data)
+                .map_err(|error| AppError::with_source(ErrorCode::InvalidResponse, STREAM_ERROR, error))?;
         if event.error.is_some() {
-            return Err("服务端在流式响应中返回错误，请检查账户或稍后重试".to_owned());
+            return Err(AppError::new(ErrorCode::InvalidResponse, "服务端在流式响应中返回错误，请检查账户或稍后重试"));
         }
         let terminal = event
             .choices
@@ -198,7 +201,7 @@ impl PcmDecoder {
             {
                 STANDARD
                     .decode_vec(data.as_bytes(), &mut pcm)
-                    .map_err(|_| STREAM_ERROR.to_owned())?;
+                    .map_err(|error| AppError::with_source(ErrorCode::InvalidResponse, STREAM_ERROR, error))?;
             }
         }
         if pcm.len() % 2 != 0 {
@@ -214,12 +217,12 @@ impl PcmDecoder {
         Ok(())
     }
 
-    fn complete(&mut self) -> Result<(), String> {
+    fn complete(&mut self) -> AppResult<()> {
         if self.trailing.is_some() {
-            return Err(SAMPLE_ERROR.to_owned());
+            return Err(AppError::new(ErrorCode::InvalidResponse, SAMPLE_ERROR));
         }
         if !self.received_audio {
-            return Err("服务端没有返回音频".to_owned());
+            return Err(AppError::new(ErrorCode::InvalidResponse, "服务端没有返回音频"));
         }
         self.finished = true;
         Ok(())
@@ -276,7 +279,7 @@ struct AudioDelta<'a> {
 mod tests {
     use super::*;
 
-    fn decode(parts: &[&[u8]]) -> Result<Vec<Vec<u8>>, String> {
+    fn decode(parts: &[&[u8]]) -> AppResult<Vec<Vec<u8>>> {
         let mut sse = SseDecoder::default();
         let mut pcm = PcmDecoder::default();
         let mut packets = Vec::new();
@@ -302,7 +305,7 @@ mod tests {
             }
         }
         if !pcm.finished {
-            return Err(TRUNCATED_ERROR.to_owned());
+            return Err(AppError::new(ErrorCode::InvalidResponse, TRUNCATED_ERROR));
         }
         Ok(packets)
     }
@@ -345,14 +348,14 @@ mod tests {
     #[test]
     fn premature_eof_and_truncated_sample_never_complete() {
         let audio = event(&[1, 2], "null");
-        assert_eq!(decode(&[audio.as_bytes()]).unwrap_err(), TRUNCATED_ERROR);
+        assert_eq!(decode(&[audio.as_bytes()]).unwrap_err().code, ErrorCode::InvalidResponse);
         let mut odd = event(&[1], "null");
         odd.push_str("data: [DONE]\n\n");
-        assert_eq!(decode(&[odd.as_bytes()]).unwrap_err(), SAMPLE_ERROR);
+        assert_eq!(decode(&[odd.as_bytes()]).unwrap_err().code, ErrorCode::InvalidResponse);
         let terminal_odd = event(&[1, 2, 3], "\"stop\"");
-        assert_eq!(decode(&[terminal_odd.as_bytes()]).unwrap_err(), SAMPLE_ERROR);
-        assert!(decode(&[b"data: [DONE]\n\n"]).is_err());
-        assert!(decode(&[b"data: {\"choices\":["]).is_err());
+        assert_eq!(decode(&[terminal_odd.as_bytes()]).unwrap_err().code, ErrorCode::InvalidResponse);
+        assert_eq!(decode(&[b"data: [DONE]\n\n"]).unwrap_err().code, ErrorCode::InvalidResponse);
+        assert_eq!(decode(&[b"data: {\"choices\":["]).unwrap_err().code, ErrorCode::InvalidResponse);
     }
 
     #[test]
@@ -364,8 +367,21 @@ mod tests {
             &b"data: {\"choices\":\"invalid\"}\n\n"[..],
         ] {
             let error = decode(&[data]).unwrap_err();
-            assert!(!error.contains("private server details"));
+            assert_eq!(error.code, ErrorCode::InvalidResponse);
+            assert!(!serde_json::to_string(&error).unwrap().contains("private server details"));
         }
+    }
+
+    #[test]
+    fn malformed_response_keeps_private_cause_out_of_public_payload() {
+        let error = decode(&[
+            b"data: {\"choices\":\"private server details\"}\n\n",
+        ]).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidResponse);
+        let source = std::error::Error::source(&error).unwrap();
+        assert!(source.to_string().contains("private server details"));
+        assert!(!error.to_string().contains("private server details"));
+        assert!(!serde_json::to_string(&error).unwrap().contains("private server details"));
     }
 
     #[test]

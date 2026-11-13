@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::database::{Database, DATABASE_ERROR};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::model::audio_record::{AudioKind, AudioRecord};
+use crate::repository::alignment_repository::AlignmentRepository;
 use crate::repository::history_repository::HistoryRepository;
 use crate::storage::audio::audio_storage::AudioStorage;
 use crate::storage::audio::pending_edit::PendingEditFile;
@@ -152,6 +153,9 @@ impl HistoryService {
         if changed != 1 {
             return Err(AppError::new(ErrorCode::Database, DATABASE_ERROR));
         }
+        if kind == AudioKind::Speech {
+            AlignmentRepository::delete(&transaction, id)?;
+        }
         if file_exists {
             self.storage.remove_audio(&path)?;
         }
@@ -197,13 +201,6 @@ impl HistoryService {
             .map_err(|error| AppError::with_source(ErrorCode::TaskFailed, "历史记录重命名任务异常结束", error))?
     }
 
-    pub async fn delete_record(&self, kind: AudioKind, id: String) -> AppResult<()> {
-        let history = self.clone();
-        tokio::task::spawn_blocking(move || history.delete(kind, &id))
-            .await
-            .map_err(|error| AppError::with_source(ErrorCode::TaskFailed, "历史记录删除任务异常结束", error))?
-    }
-
     pub async fn export_record(&self, kind: AudioKind, id: String, destination: PathBuf) -> AppResult<()> {
         let history = self.clone();
         tokio::task::spawn_blocking(move || history.export(kind, &id, &destination))
@@ -223,7 +220,7 @@ impl HistoryService {
         Ok((record, path))
     }
 
-    fn connect(&self) -> AppResult<Connection> {
+    pub(crate) fn connect(&self) -> AppResult<Connection> {
         self.database.connect()
     }
 
@@ -301,29 +298,38 @@ fn epoch_millis(time: SystemTime) -> AppResult<i64> {
 }
 
 fn speech_title(text: &str) -> String {
-    let mut title = String::with_capacity(text.len().min(128));
-    let mut count = 0;
-    let mut space_pending = false;
-    for character in text.chars() {
-        if character.is_whitespace() {
-            space_pending = !title.is_empty();
-            continue;
-        }
-        if space_pending {
-            title.push(' ');
-            count += 1;
-            if count == 32 {
-                break;
-            }
-            space_pending = false;
-        }
-        title.push(character);
-        count += 1;
-        if count == 32 {
-            break;
-        }
+    let sentence = super::sentences::split_sentences(text)
+        .into_iter().find(|s| s.chars().any(char::is_alphanumeric))
+        .unwrap_or_default();
+    let normalized = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = normalized.trim_end_matches(['。', '.']);
+    if title.is_empty() { return "未命名配音".to_owned(); }
+    if title.chars().count() > 32 {
+        title.chars().take(31).chain(std::iter::once('…')).collect()
+    } else {
+        title.to_owned()
     }
-    title
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::*;
+    #[test]
+    fn first_sentence_titles_preserve_full_transcript() {
+        assert_eq!(speech_title("第一句。第二句！"), "第一句");
+        assert_eq!(speech_title("Dr. Smith is here. Next."), "Dr. Smith is here");
+        assert_eq!(speech_title("！？\n第一句！"), "第一句！");
+        assert_eq!(speech_title(" \n"), "未命名配音");
+        let text = "字".repeat(33);
+        assert_eq!(speech_title(&text), format!("{}…", "字".repeat(31)));
+        assert_eq!(super::super::sentences::split_sentences(&text), vec![text]);
+        let directory = tempfile::tempdir().unwrap();
+        let history = test_history(directory.path().to_owned()).unwrap();
+        let saved = history.save(b"wav", "第一句。第二句！", "voice", "").unwrap();
+        let mut pending = history.begin_stream("第一句。第二句！", "voice", "").unwrap();
+        pending.append(&[0, 0, 0, 0]).unwrap();
+        assert_eq!(pending.finish().unwrap().title, saved.title);
+    }
 }
 
 #[cfg(test)]

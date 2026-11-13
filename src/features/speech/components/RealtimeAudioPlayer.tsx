@@ -1,7 +1,9 @@
+import { createPortal } from "react-dom";
 import { CustomerServiceOutlined, MutedOutlined, SoundOutlined, StopOutlined } from "@ant-design/icons";
 import { Button, Slider, Tag, Typography } from "antd";
 import type { PcmPlaybackSnapshot, PcmPlaybackState } from "../../../shared/audio/PcmPlayer";
 import type { SpeechGenerationPhase } from "../hooks/useSpeechGeneration";
+import VinylRecord from "../../../shared/audio/VinylRecord";
 
 const playbackLabels: Record<PcmPlaybackState, string> = {
   waiting: "等待首段音频",
@@ -32,15 +34,16 @@ type RealtimeAudioPlayerProps = {
   onStop: () => void;
   onVolumeChange: (volume: number) => void;
   onMutedChange: (muted: boolean) => void;
+  transportTarget?: HTMLElement | null;
 };
 
 function RealtimeAudioPlayer({
   playback, phase, receivedSeconds, volume, muted, generating, cancelling,
-  onStop, onVolumeChange, onMutedChange,
+  onStop, onVolumeChange, onMutedChange, transportTarget,
 }: RealtimeAudioPlayerProps) {
   const active = playback.state === "waiting" || playback.state === "playing" || playback.state === "draining";
-  return (
-    <section className="realtime-player" aria-label="实时音频试听">
+  const transport = (
+    <div className="realtime-transport">
       <div className="realtime-heading">
         <Typography.Text strong><CustomerServiceOutlined /> 实时试听</Typography.Text>
         <Tag bordered={false} color={active ? "processing" : "default"}>
@@ -78,8 +81,14 @@ function RealtimeAudioPlayer({
           ? "试听已停止，生成与保存继续。"
           : phase === "completed" && playback.state === "draining"
             ? "已保存，正在播完末尾音频。"
-            : active ? "停止试听不影响生成与保存。" : null}
+            : null}
       </Typography.Text>
+    </div>
+  );
+  return (
+    <section className="realtime-player" aria-label="实时音频试听">
+      <VinylRecord playing={playback.state === "playing" || playback.state === "draining"} />
+      {transportTarget ? createPortal(transport, transportTarget) : transport}
     </section>
   );
 }

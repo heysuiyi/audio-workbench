@@ -1,4 +1,4 @@
-use crate::controller::{audio_edit_controller, history_controller, speech_controller};
+use crate::controller::{alignment_controller, audio_edit_controller, history_controller, speech_controller};
 
 pub(super) fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder.invoke_handler(tauri::generate_handler![
@@ -13,6 +13,9 @@ pub(super) fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<t
         history_controller::rename_audio_record,
         history_controller::delete_audio_record,
         history_controller::export_audio_record,
+        alignment_controller::get_speech_alignment,
+        alignment_controller::start_speech_alignment,
+        alignment_controller::cancel_speech_alignment,
         audio_edit_controller::import_edit_files,
         audio_edit_controller::import_history_audio,
         audio_edit_controller::release_edit_source,

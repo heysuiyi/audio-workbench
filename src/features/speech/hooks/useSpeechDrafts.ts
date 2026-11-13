@@ -44,6 +44,8 @@ export function useSpeechDrafts(): SpeechDraftController {
       kind: "saved" as const,
       url: convertFileSrc(record.path),
       fileName: record.fileName,
+      title: record.title,
+      description: record.voice ?? undefined,
       path: record.path,
       fileExists: record.fileExists,
     };
@@ -62,12 +64,15 @@ export function useSpeechDrafts(): SpeechDraftController {
         const audio = current[mode].audio;
         if (audio?.kind !== "saved") continue;
         const record = records.find((item) => item.path === audio.path);
-        if (!record || record.fileExists === audio.fileExists) continue;
+        if (!record || (record.fileExists === audio.fileExists && record.title === audio.title)) continue;
         next = {
           ...next,
           [mode]: {
             ...current[mode],
-            audio: { ...audio, fileExists: record.fileExists, url: record.fileExists ? convertFileSrc(record.path) : "" },
+            audio: {
+              ...audio, title: record.title, description: record.voice ?? undefined,
+              fileExists: record.fileExists, url: record.fileExists ? convertFileSrc(record.path) : "",
+            },
           },
         };
       }

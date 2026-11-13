@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PlayCircleOutlined, QuestionCircleOutlined, RedoOutlined, UndoOutlined } from "@ant-design/icons";
+import { MinusOutlined, PlayCircleOutlined, PlusOutlined, QuestionCircleOutlined, RedoOutlined, SaveOutlined, UndoOutlined } from "@ant-design/icons";
 import { Button, Tooltip } from "antd";
 import type { AudioEditorController } from "../types";
 import { formatFrames } from "../timeline";
@@ -19,21 +19,31 @@ function AudioTimeline({ editor, viewport, locked }: {
   const clipProps = { editor, gesture, scale, locked, clipMenuId, setClipMenuId };
 
   return <section className="edit-timeline-section" aria-labelledby="edit-timeline-title">
-    <div className="edit-timeline-toolbar">
+    <div className="edit-timeline-toolbar" role="toolbar" aria-label="音频编辑工具栏">
+      <div className="edit-tool-group edit-tool-history">
       <div className="edit-timeline-heading">
-        <h3 id="edit-timeline-title">时间线</h3>
+        <h3 id="edit-timeline-title">编辑工作台</h3>
         <Tooltip title={timelineHelp}><Button type="text" size="small" icon={<QuestionCircleOutlined />} aria-label="时间线操作帮助" /></Tooltip>
       </div>
-      <div className="edit-timeline-tools">
+      <div className="edit-history-actions" role="group" aria-label="编辑历史">
         <Tooltip title="撤销 · Ctrl / ⌘ + Z"><Button type="text" size="small" icon={<UndoOutlined />} aria-label="撤销"
           disabled={locked || !editor.canUndo} onClick={editor.undo} /></Tooltip>
         <Tooltip title="重做 · Ctrl / ⌘ + Shift + Z"><Button type="text" size="small" icon={<RedoOutlined />} aria-label="重做"
           disabled={locked || !editor.canRedo} onClick={editor.redo} /></Tooltip>
-        <label className="edit-zoom">缩放 <input type="range" min="8" max="640" step="1" value={pixelsPerSecond} disabled={gesture.dragging}
+      </div>
+      </div>
+      <div className="edit-tool-group edit-tool-zoom" role="group" aria-label="时间线视图">
+        <span className="edit-tool-label">缩放</span>
+        <Button type="text" size="small" icon={<MinusOutlined />} aria-label="缩小时间线" disabled={gesture.dragging || pixelsPerSecond <= 8} onClick={() => zoom(pixelsPerSecond / 1.25)} />
+        <label className="edit-zoom"><input type="range" min="8" max="640" step="1" value={pixelsPerSecond} disabled={gesture.dragging}
           aria-label="时间线缩放" aria-valuetext={`${Math.round(pixelsPerSecond)} 像素每秒`} onChange={(event) => zoom(Number(event.target.value))} /></label>
-        <Button size="small" icon={<PlayCircleOutlined />} disabled={!editor.desktop || locked || editor.invalid || editor.rendering || !editor.clips.length}
+        <Button type="text" size="small" icon={<PlusOutlined />} aria-label="放大时间线" disabled={gesture.dragging || pixelsPerSecond >= 640} onClick={() => zoom(pixelsPerSecond * 1.25)} />
+        <output className="edit-zoom-value" aria-label="当前缩放比例">{Math.round(pixelsPerSecond / 80 * 100)}%</output>
+      </div>
+      <div className="edit-timeline-tools" role="group" aria-label="试听与保存">
+        <Button className="edit-preview-button" icon={<PlayCircleOutlined />} loading={editor.rendering} disabled={!editor.desktop || locked || editor.invalid || editor.rendering || !editor.clips.length}
           onClick={() => { void editor.play(); }}>试听全部</Button>
-        <Button type="primary" size="small" loading={editor.saving}
+        <Button type="primary" icon={<SaveOutlined />} loading={editor.saving}
           disabled={!editor.desktop || locked || editor.importing || editor.invalid || !editor.clips.length}
           onClick={() => { void editor.save(); }}>保存</Button>
       </div>
@@ -55,8 +65,12 @@ function AudioTimeline({ editor, viewport, locked }: {
           </div>;
         })}
         <div className="edit-track-drop-zone" style={{ top: TIMELINE_RULER_HEIGHT + tracks.length * rowHeight, height: tracks.length ? TIMELINE_GAP_HEIGHT : rowHeight }}>
-          {!tracks.length && <span style={{ left: scrollLeft + Math.max(20, viewportWidth / 2 - 110) }}>将素材拖到这里，创建第一条轨道</span>}
         </div>
+        {!editor.clips.length && !candidate && <div className="edit-timeline-placeholder" style={{ left: scrollLeft, width: viewportWidth }}>
+            <span className="edit-empty-wave" aria-hidden="true">{[12, 22, 34, 18, 42, 28, 18, 34, 22, 12].map((height, index) => <i key={index} style={{ height }} />)}</span>
+            <strong>给声音一个新的排列</strong>
+            <span>将素材拖到这里，创建第一条轨道</span>
+          </div>}
         {gesture.overTimeline && editor.gesture?.snapFrame != null && <div className="edit-snap-line" aria-hidden="true" style={{ left: editor.gesture.snapFrame * scale }} />}
       </div>
     </div>

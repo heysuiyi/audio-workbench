@@ -1,3 +1,5 @@
+import type { AppErrorPayload } from "../../shared/errors/appError";
+
 export type AudioRecordKind = "speech" | "edit";
 
 export interface AudioRecord {
@@ -17,3 +19,18 @@ export interface AudioRecord {
 export type HistoryAction = "refresh" | "rename" | "export" | "delete";
 export type HistoryLoadState = "loading" | "ready" | "error" | "browser";
 export type HistoryDialogRequest = { recordId: string; action: "rename" | "delete" };
+
+export type SpeechAlignmentSegment = {
+  text: string;
+  start: number | null;
+  end: number | null;
+  partial: boolean;
+};
+
+export type SpeechAlignmentSnapshot = {
+  id: string;
+  status: "absent" | "queued" | "running" | "ready" | "failed";
+  segments: SpeechAlignmentSegment[];
+  duration: number | null;
+  error: AppErrorPayload | null;
+};

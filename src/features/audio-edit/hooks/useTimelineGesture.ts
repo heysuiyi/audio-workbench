@@ -3,7 +3,7 @@ import { SAMPLE_RATE, type AudioEditorController, type GestureKind, type Gesture
 
 export const TIMELINE_RULER_HEIGHT = 32;
 export const TIMELINE_TRACK_HEIGHT = 88;
-export const TIMELINE_GAP_HEIGHT = 14;
+export const TIMELINE_GAP_HEIGHT = 8;
 
 type FloatingSource = { sourceId: string; x: number; y: number; width: number };
 export interface TimelineGestureController {

@@ -147,7 +147,7 @@ mod metadata_tests {
         let saved = store
             .save(b"RIFF-test-WAVE", text, "mimo_default", "  轻声朗读 \n")
             .expect("save speech");
-        assert_eq!(saved.title, "你好 世界 12345678901234567890123456");
+        assert_eq!(saved.title, "你好 世界 1234567890123456789012345…");
         assert_eq!(saved.title.chars().count(), 32);
         assert_eq!(saved.text.as_deref(), Some(text.trim()));
         assert_eq!(saved.style.as_deref(), Some("轻声朗读"));

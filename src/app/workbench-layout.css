@@ -41,6 +41,7 @@ body {
   flex: 0 0 216px;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   padding: 26px 14px 18px;
 }
 
@@ -52,7 +53,7 @@ body {
   gap: 16px;
 }
 
-.brand { justify-content: flex-start; gap: 10px; padding: 0 4px 30px; }
+.brand { flex-shrink: 0; justify-content: flex-start; gap: 10px; padding: 0 4px 30px; }
 .brand-copy { min-width: 0; }
 .brand h4.ant-typography { margin: 0; font-size: 14px; white-space: nowrap; }
 .brand-icon {
@@ -67,7 +68,7 @@ body {
   font-size: 22px;
 }
 
-.sidebar-navigation { flex: 1; min-height: 0; overflow-y: auto; }
+.sidebar-navigation { flex: 0 0 auto; }
 .sidebar-home.ant-btn {
   display: flex;
   align-items: center;

@@ -39,5 +39,12 @@ pub(super) fn migrate(connection: &mut Connection) -> AppResult<()> {
             "ALTER TABLE speech_history ADD COLUMN kind TEXT NOT NULL DEFAULT 'speech'"
         ).map_err(|error| AppError::with_source(ErrorCode::Database, DATABASE_ERROR, error))?;
     }
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS speech_alignment (
+            record_id TEXT PRIMARY KEY NOT NULL,
+            fingerprint TEXT NOT NULL,
+            result_json TEXT NOT NULL
+        );"
+    ).map_err(|error| AppError::with_source(ErrorCode::Database, DATABASE_ERROR, error))?;
     transaction.commit().map_err(|error| AppError::with_source(ErrorCode::Database, DATABASE_ERROR, error))
 }

@@ -1,5 +1,6 @@
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::model::audio_record::{AudioKind, AudioRecord};
+use crate::service::alignment::alignment_service::AlignmentService;
 use crate::service::history::history_service::HistoryService;
 use tauri_plugin_dialog::DialogExt;
 
@@ -38,11 +39,14 @@ pub(crate) async fn rename_audio_record(
 
 #[tauri::command]
 pub(crate) async fn delete_audio_record(
-    service: tauri::State<'_, HistoryService>,
+    service: tauri::State<'_, AlignmentService>,
     kind: AudioKind,
     id: String,
 ) -> AppResult<()> {
-    service.delete_record(kind, id).await
+    let service = service.inner().clone();
+    tokio::task::spawn_blocking(move || service.delete(kind, &id))
+        .await
+        .map_err(|error| AppError::with_source(ErrorCode::TaskFailed, "历史记录删除任务异常结束", error))?
 }
 
 #[tauri::command]

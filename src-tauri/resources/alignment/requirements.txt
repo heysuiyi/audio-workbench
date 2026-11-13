@@ -1,0 +1,7 @@
+whisperx==3.8.6
+transformers>=4.48,<5
+scipy>=1.15,<1.17
+nltk==3.9.2
+torch==2.8.0
+torchaudio==2.8.0
+torchvision==0.23.0

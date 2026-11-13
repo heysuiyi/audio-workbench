@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { AudioOutlined } from "@ant-design/icons";
+import { AudioOutlined, PlusOutlined } from "@ant-design/icons";
 import { Button, Select } from "antd";
 import type { AudioRecord, AudioRecordKind } from "../../history/types";
 import type { AudioEditorController, AudioSource } from "../types";
@@ -28,9 +28,9 @@ function AudioLibrary({ editor, speechRecords, editRecords, gesture, locked }: P
   ];
 
   return <section className="edit-library" aria-labelledby="edit-library-title">
-    <div className="edit-library-heading"><h3 id="edit-library-title">音频素材</h3><span>拖入时间线 · 不改动原文件</span></div>
+    <div className="edit-library-heading"><h3 id="edit-library-title">音频素材</h3><span>{editor.sources.length ? `${editor.sources.length} 个素材 · 拖入时间线开始编排` : "从一段声音开始"}</span></div>
     <div className="edit-imports">
-      <Button disabled={!editor.desktop || locked || editor.importing} loading={editor.importing} onClick={() => { void editor.importFiles(); }}>导入音频</Button>
+      <Button icon={<PlusOutlined />} disabled={!editor.desktop || locked || editor.importing} loading={editor.importing} onClick={() => { void editor.importFiles(); }}>导入音频</Button>
       <Select aria-label="从历史导入音频" placeholder="从历史导入" variant="filled" value={null}
         onChange={(value: string) => {
           const separator = value.indexOf(":");
@@ -38,7 +38,11 @@ function AudioLibrary({ editor, speechRecords, editRecords, gesture, locked }: P
         }}
         options={historyOptions} disabled={!editor.desktop || locked || editor.importing} showSearch optionFilterProp="label" />
     </div>
-    {editor.sources.length === 0 ? <p className="edit-library-empty">导入 WAV、MP3 或 M4A，再将素材拖入下方时间线。</p> : <ul className="edit-source-list">
+    {editor.sources.length === 0 ? <div className="edit-library-placeholder">
+      <span className="edit-empty-icon" aria-hidden="true"><AudioOutlined /></span>
+      <p>让声音在这里汇集</p>
+      <span>导入 WAV、MP3 或 M4A，再拖入下方时间线</span>
+    </div> : <ul className="edit-source-list">
       {editor.sources.map((source) => <li key={source.id}><button type="button"
         className={`edit-source-item${gesture.floating?.sourceId === source.id || (editor.gesture?.kind === "insert" && editor.gesture.original.sourceId === source.id) ? " is-dragging" : ""}`}
         disabled={editor.saving || !editor.desktop} aria-label={`${source.name}，${formatFrames(source.frames)}。拖入时间线，或按 Enter 添加到新轨道。`}

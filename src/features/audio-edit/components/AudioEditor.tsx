@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Spin } from "antd";
+import { SlidersOutlined } from "@ant-design/icons";
 import type { AudioRecord } from "../../history/types";
 import type { AudioEditorController } from "../types";
 import { useTimelineViewport } from "../hooks/useTimelineViewport";
@@ -34,8 +35,12 @@ function AudioEditor({ editor, speechRecords, editRecords, onPlay }: Props) {
     <div className="edit-studio-top">
       <AudioLibrary editor={editor} speechRecords={speechRecords} editRecords={editRecords} gesture={viewport.gesture} locked={locked} />
       <section className="edit-inspector" aria-labelledby="edit-inspector-title">
-        <h3 id="edit-inspector-title">片段属性</h3>
-        {selected && selectedSource ? <ClipInspector editor={editor} clip={selected} source={selectedSource} locked={locked} /> : <p className="edit-library-empty">选择时间线片段以精确设置素材起止、时间线位置和音量。</p>}
+        <div className="edit-library-heading"><h3 id="edit-inspector-title">片段属性</h3><span>{selected ? "精细调整每一段声音" : "等待选择片段"}</span></div>
+        {selected && selectedSource ? <ClipInspector editor={editor} clip={selected} source={selectedSource} locked={locked} /> : <div className="edit-inspector-placeholder">
+          <span className="edit-empty-icon" aria-hidden="true"><SlidersOutlined /></span>
+          <p>选择片段，雕琢细节</p>
+          <span>点击时间线中的片段<br />调整起止时间、位置与音量</span>
+        </div>}
       </section>
     </div>
     {editor.importErrors.length > 0 && <Alert type="error" showIcon title="部分素材导入失败" description={<ul className="edit-errors">{editor.importErrors.map((error, index) => <li key={index}>{error}</li>)}</ul>} />}

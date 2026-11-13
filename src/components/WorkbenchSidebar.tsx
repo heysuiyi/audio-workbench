@@ -2,21 +2,22 @@ import { useState } from "react";
 import { AudioOutlined, DownOutlined, FileTextOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Button, Spin, Typography } from "antd";
 import type { SpeechGenerationMode } from "../api/speech";
-import type { SpeechHistoryController } from "../hooks/useSpeechHistory";
-import type { HistoryDialogRequest } from "../types";
+import type { AudioHistoryController } from "../hooks/useAudioHistory";
+import type { AudioRecordKind, HistoryDialogRequest } from "../types";
 import HistoryRecordMenu from "./HistoryRecordMenu";
 
 type WorkbenchSidebarProps = {
+  feature: AudioRecordKind;
   mode: SpeechGenerationMode;
   disabled: boolean;
-  history: SpeechHistoryController;
+  history: AudioHistoryController;
   onNavigate: (mode: SpeechGenerationMode) => void;
   onSelectRecord: (id: string) => void;
   onRequestDialog: (request: HistoryDialogRequest) => void;
 };
 
 function WorkbenchSidebar({
-  mode, disabled, history, onNavigate, onSelectRecord, onRequestDialog,
+  feature, mode, disabled, history, onNavigate, onSelectRecord, onRequestDialog,
 }: WorkbenchSidebarProps) {
   const [historyExpanded, setHistoryExpanded] = useState(true);
 
@@ -28,19 +29,19 @@ function WorkbenchSidebar({
           <Typography.Title level={4}>Audio Workbench</Typography.Title>
         </div>
       </div>
-      <nav className="sidebar-navigation" aria-label="配音导航">
+      <nav className="sidebar-navigation" aria-label={feature === "speech" ? "配音导航" : "音频编辑导航"}>
         <Button
           type="text"
           block
           icon={<PlusOutlined />}
-          className={`sidebar-home${history.selectedId === null && mode === "batch" ? " is-selected" : ""}`}
-          aria-current={history.selectedId === null && mode === "batch" ? "page" : undefined}
+          className={`sidebar-home${history.selectedId === null && (feature === "edit" || mode === "batch") ? " is-selected" : ""}`}
+          aria-current={history.selectedId === null && (feature === "edit" || mode === "batch") ? "page" : undefined}
           disabled={disabled}
           onClick={() => onNavigate("batch")}
         >
-          开始配音
+          {feature === "speech" ? "开始配音" : "开始编辑"}
         </Button>
-        <Button
+        {feature === "speech" && <Button
           type="text"
           block
           icon={<AudioOutlined />}
@@ -50,7 +51,7 @@ function WorkbenchSidebar({
           onClick={() => onNavigate("stream")}
         >
           流式配音
-        </Button>
+        </Button>}
         <div className="history-group">
           <div className="history-group-heading">
             <Button
@@ -59,11 +60,11 @@ function WorkbenchSidebar({
               icon={<HistoryOutlined />}
               className="history-toggle"
               aria-expanded={historyExpanded}
-              aria-controls="speech-history-list"
+              aria-controls={`${feature}-history-list`}
               disabled={disabled}
               onClick={() => setHistoryExpanded((expanded) => !expanded)}
             >
-              <span className="sidebar-label">历史记录</span>
+              <span className="sidebar-label">{feature === "speech" ? "历史记录" : "编辑历史"}</span>
               <DownOutlined className={`history-chevron${historyExpanded ? " is-expanded" : ""}`} />
             </Button>
             <Button
@@ -78,7 +79,7 @@ function WorkbenchSidebar({
               onClick={history.reload}
             />
           </div>
-          <div id="speech-history-list" className="history-list" hidden={!historyExpanded}>
+          <div id={`${feature}-history-list`} className="history-list" hidden={!historyExpanded}>
             {history.state === "loading" && (
               <div className="sidebar-status" role="status">
                 <Spin size="small" />

@@ -1,4 +1,7 @@
-export interface SpeechRecord {
+export type AudioRecordKind = "speech" | "edit";
+
+export interface AudioRecord {
+  kind: AudioRecordKind;
   id: string;
   title: string;
   createdAt: number;

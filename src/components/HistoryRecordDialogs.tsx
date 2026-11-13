@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Form, Input, Modal, Typography } from "antd";
-import type { HistoryAction, HistoryDialogRequest, Notice, SpeechRecord } from "../types";
+import type { HistoryAction, HistoryDialogRequest, Notice, AudioRecord } from "../types";
 import NoticeMessage from "./NoticeMessage";
 
 type HistoryRecordDialogsProps = {
-  record: SpeechRecord | undefined;
+  record: AudioRecord | undefined;
   request: HistoryDialogRequest | null;
   action: HistoryAction | undefined;
   notice: Notice | undefined;
   onClose: () => void;
   onRename: (id: string, title: string) => Promise<boolean>;
-  onDelete: (record: SpeechRecord) => Promise<boolean>;
+  onDelete: (record: AudioRecord) => Promise<boolean>;
 };
 
-type DialogSnapshot = { request: HistoryDialogRequest; record: SpeechRecord };
+type DialogSnapshot = { request: HistoryDialogRequest; record: AudioRecord };
 
 function HistoryRecordDialogs({
   record, request, action, notice, onClose, onRename, onDelete,

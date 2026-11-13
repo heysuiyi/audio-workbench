@@ -1,10 +1,10 @@
 import { cloneElement, type HTMLAttributes, type ReactElement } from "react";
 import { DeleteOutlined, DownloadOutlined, EditOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Dropdown, type MenuProps } from "antd";
-import type { HistoryDialogRequest, SpeechRecord } from "../types";
+import type { HistoryDialogRequest, AudioRecord } from "../types";
 
 type HistoryRecordMenuProps = {
-  record: SpeechRecord;
+  record: AudioRecord;
   children: ReactElement;
   disabled: boolean;
   busy: boolean;

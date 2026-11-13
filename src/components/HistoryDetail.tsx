@@ -2,10 +2,10 @@ import { Spin, Typography } from "antd";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import AudioPreview from "./AudioPreview";
 import RecordNotifications from "./RecordNotifications";
-import type { HistoryAction, Notice, SpeechRecord } from "../types";
+import type { HistoryAction, Notice, AudioRecord } from "../types";
 
 type HistoryDetailProps = {
-  record: SpeechRecord;
+  record: AudioRecord;
   action?: HistoryAction;
   notice?: Notice;
   statusChecked: boolean;
@@ -33,8 +33,8 @@ function HistoryDetail({
         </Typography.Text>
       </header>
       <RecordNotifications fileExists={record.fileExists} notice={notice} />
-      <div className="history-detail-grid">
-        <section className="history-metadata-panel" aria-labelledby="record-metadata-title">
+      <div className={`history-detail-grid${record.kind === "edit" ? " is-edit" : ""}`}>
+        {record.kind === "speech" && <section className="history-metadata-panel" aria-labelledby="record-metadata-title">
           <Typography.Title level={4} id="record-metadata-title">配音信息</Typography.Title>
           <dl className="record-metadata">
             <div>
@@ -58,7 +58,7 @@ function HistoryDetail({
               <Typography.Paragraph className="history-original-text">{record.text}</Typography.Paragraph>
             )}
           </div>
-        </section>
+        </section>}
         <section className="preview-panel history-audio-panel" aria-labelledby="history-player-title">
           <Typography.Title level={4} id="history-player-title">音频回听</Typography.Title>
           {statusChecked ? (

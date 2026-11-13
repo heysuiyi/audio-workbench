@@ -1,45 +1,46 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
-  deleteSpeechRecord,
-  exportSpeechRecord,
-  getSpeechRecord,
+  deleteAudioRecord,
+  exportAudioRecord,
+  getAudioRecord,
+  listEditHistory,
   listSpeechHistory,
-  renameSpeechRecord,
+  renameAudioRecord,
 } from "../api/speech";
-import type { HistoryAction, HistoryLoadState, Notice, SpeechRecord } from "../types";
+import type { AudioRecord, AudioRecordKind, HistoryAction, HistoryLoadState, Notice } from "../types";
 import { useRecordNotifications } from "./useRecordNotifications";
 
-export interface SpeechHistoryOptions {
-  onRecordsChanged?: (records: SpeechRecord[]) => void;
-  onDeleted?: (record: SpeechRecord) => void;
-  beforeDelete?: (record: SpeechRecord) => void;
+export interface AudioHistoryOptions {
+  onRecordsChanged?: (records: AudioRecord[]) => void;
+  onDeleted?: (record: AudioRecord) => void;
+  beforeDelete?: (record: AudioRecord) => void;
 }
 
-export interface SpeechHistoryController {
-  records: SpeechRecord[];
+export interface AudioHistoryController {
+  records: AudioRecord[];
   state: HistoryLoadState;
   error: string;
   selectedId: string | null;
-  selectedRecord: SpeechRecord | undefined;
+  selectedRecord: AudioRecord | undefined;
   checkedRecordId: string | null;
   actions: Record<string, HistoryAction | undefined>;
   notices: Record<string, Notice | undefined>;
   selectRecord: (id: string | null) => void;
   reload: () => void;
-  addRecord: (record: SpeechRecord) => void;
+  addRecord: (record: AudioRecord) => void;
   refreshRecord: (id: string) => Promise<boolean>;
   renameRecord: (id: string, title: string) => Promise<boolean>;
   exportRecord: (id: string) => Promise<void>;
-  deleteRecord: (record: SpeechRecord) => Promise<boolean>;
+  deleteRecord: (record: AudioRecord) => Promise<boolean>;
 }
 
 function errorMessage(error: unknown): string {
   return typeof error === "string" ? error : error instanceof Error ? error.message : "操作失败，请重试。";
 }
 
-export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryController {
-  const [records, setRecords] = useState<SpeechRecord[]>([]);
+export function useAudioHistory(kind: AudioRecordKind, options?: AudioHistoryOptions): AudioHistoryController {
+  const [records, setRecords] = useState<AudioRecord[]>([]);
   const [state, setState] = useState<HistoryLoadState>("loading");
   const [error, setError] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -64,8 +65,8 @@ export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryC
     };
   }, []);
 
-  const applyRecord = useCallback((record: SpeechRecord): boolean => {
-    if (!mounted.current || deletedIds.current.has(record.id)) return false;
+  const applyRecord = useCallback((record: AudioRecord): boolean => {
+    if (record.kind !== kind || !mounted.current || deletedIds.current.has(record.id)) return false;
     revision.current += 1;
     setRecords((current) => {
       if (!current.some((item) => item.id === record.id)) return current;
@@ -73,7 +74,7 @@ export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryC
     });
     callbacks.current?.onRecordsChanged?.([record]);
     return true;
-  }, []);
+  }, [kind]);
 
   const beginRecordAction = useCallback((id: string, action: HistoryAction): boolean => {
     if (!mounted.current || actionLocks.current.has(id) || deletedIds.current.has(id)) return false;
@@ -91,7 +92,7 @@ export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryC
   const readCurrentRecord = useCallback(async (id: string): Promise<boolean> => {
     while (mounted.current && !deletedIds.current.has(id)) {
       const startedAtRevision = revision.current;
-      const record = await getSpeechRecord(id);
+      const record = await getAudioRecord(kind, id);
       if (!mounted.current || deletedIds.current.has(id)) return false;
       // A list or another record update makes this native snapshot stale.
       if (startedAtRevision !== revision.current) continue;
@@ -103,7 +104,7 @@ export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryC
       return true;
     }
     return false;
-  }, [applyRecord]);
+  }, [applyRecord, kind]);
 
   const refreshRecord = useCallback(async (id: string): Promise<boolean> => {
     if (!beginRecordAction(id, "refresh")) return false;
@@ -155,20 +156,20 @@ export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryC
     setLoadAttempt((attempt) => attempt + 1);
   }, []);
 
-  const addRecord = useCallback((record: SpeechRecord): void => {
-    if (!mounted.current || deletedIds.current.has(record.id)) return;
+  const addRecord = useCallback((record: AudioRecord): void => {
+    if (record.kind !== kind || !mounted.current || deletedIds.current.has(record.id)) return;
     revision.current += 1;
     setRecords((current) => [record, ...current.filter((item) => item.id !== record.id)]
       .sort((left, right) => right.createdAt - left.createdAt));
     setState("ready");
     setError("");
     callbacks.current?.onRecordsChanged?.([record]);
-  }, []);
+  }, [kind]);
 
   const renameRecord = useCallback(async (id: string, title: string): Promise<boolean> => {
     if (!beginRecordAction(id, "rename")) return false;
     try {
-      const record = await renameSpeechRecord(id, title);
+      const record = await renameAudioRecord(kind, id, title);
       if (!applyRecord(record) || !mounted.current) return false;
       setNotice(id, { type: "success", message: "已重命名。" });
       return true;
@@ -178,26 +179,26 @@ export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryC
     } finally {
       finishMutation(id);
     }
-  }, [applyRecord, beginRecordAction, finishMutation, setNotice]);
+  }, [applyRecord, beginRecordAction, finishMutation, kind, setNotice]);
 
   const exportRecord = useCallback(async (id: string): Promise<void> => {
     if (!beginRecordAction(id, "export")) return;
     try {
-      const path = await exportSpeechRecord(id);
+      const path = await exportAudioRecord(kind, id);
       if (path !== null) setNotice(id, { type: "success", message: `音频已导出至：\n${path}` });
     } catch (error: unknown) {
       await refreshAfterFailure(id, `导出失败：${errorMessage(error)}`);
     } finally {
       finishMutation(id);
     }
-  }, [beginRecordAction, finishMutation, refreshAfterFailure, setNotice]);
+  }, [beginRecordAction, finishMutation, kind, refreshAfterFailure, setNotice]);
 
-  const deleteRecord = useCallback(async (record: SpeechRecord): Promise<boolean> => {
+  const deleteRecord = useCallback(async (record: AudioRecord): Promise<boolean> => {
     const { id } = record;
-    if (!beginRecordAction(id, "delete")) return false;
+    if (record.kind !== kind || !beginRecordAction(id, "delete")) return false;
     try {
       callbacks.current?.beforeDelete?.(record);
-      await deleteSpeechRecord(id);
+      await deleteAudioRecord(kind, id);
       if (!mounted.current) return false;
       deletedIds.current.add(id);
       revision.current += 1;
@@ -211,7 +212,7 @@ export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryC
     } finally {
       finishMutation(id);
     }
-  }, [beginRecordAction, finishMutation, refreshAfterFailure, selectRecord]);
+  }, [beginRecordAction, finishMutation, kind, refreshAfterFailure, selectRecord]);
 
   useEffect(() => {
     if (!isTauri()) {
@@ -228,7 +229,7 @@ export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryC
       while (active) {
         const startedAtRevision = revision.current;
         try {
-          const loadedRecords = await listSpeechHistory();
+          const loadedRecords = await (kind === "speech" ? listSpeechHistory() : listEditHistory());
           if (!active) return;
           // Mutations and fresher record reads invalidate the complete list snapshot.
           if (startedAtRevision !== revision.current) continue;
@@ -255,7 +256,7 @@ export function useSpeechHistory(options?: SpeechHistoryOptions): SpeechHistoryC
     return () => {
       active = false;
     };
-  }, [loadAttempt, selectRecord]);
+  }, [kind, loadAttempt, selectRecord]);
 
   useEffect(() => {
     if (selectedId !== null) void refreshRecord(selectedId);

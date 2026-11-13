@@ -4,7 +4,7 @@
 
 ## 页面与能力
 
-最左侧功能导航目前提供文生音入口；点击可返回当前配音页面。其右侧导航：
+最左侧功能导航提供文生音和音频编辑入口，两个功能的历史记录彼此独立。文生音侧栏：
 
 - **开始配音**：整段文本生成 WAV，保存后手动播放。
 - **流式配音**：完整文本输入，音频边生成边试听，正常结束后保存完整 WAV。
@@ -12,11 +12,17 @@
 
 两个配音页面分别保留本次会话的草稿和音频预览，不会互相覆盖。切换历史也不改写草稿；文件播放器离开页面时停止播放。默认窗口 1200 × 860，窄视口自动调整布局。
 
+音频编辑可导入本地 WAV、MP3、AAC-LC／ALAC M4A，或从两类历史中导入素材；仅支持单声道和双声道。导入仅加入素材库，拖入时间线才创建片段，同一素材可重复拖入。统一多轨时间线不设“拼接／混音”模式：同轨片段首尾吸附衔接，不允许重叠；跨轨时间重叠即同时播放，空白位置输出静音。拖片段移动或换轨，拖两端裁剪，轨道间隙可新建轨道；Alt 暂停吸附，Esc 取消，方向键调整 10ms、Shift 调整 1s。拖动期间仅显示候选预览，松手一次提交，可撤销／重做；不覆盖或自动推走其他片段。时间线支持缩放和边缘自动滚动，属性面板可输入精确的素材起止、时间线位置及音量。试听和保存使用同一 Rust 渲染器，超限时提示削波，可降低音量后重新保存。
+
+编辑区使用平铺的素材库、属性面板和时间线，减少嵌套边框；历史音频选中即导入。素材拖动先显示跟随指针的卡片，进入时间线后切换为波形落点预览，区域外松手取消；靠近边缘可连续滚动时间线及外层工作区。试听全部和保存集中在时间线工具栏；片段试听、复制和删除放入右键菜单，也可用 Shift+F10 打开，Ctrl／⌘+D 复制、Delete 删除。裁剪手柄在悬停、选中或键盘聚焦时强调。
+
+工程和素材仅保留在当前应用会话，切换功能不会丢失，重启后不恢复。删除时间线片段不会移除素材库中的素材，撤销也无需重新导入；退出编辑器时统一释放会话素材。保存的 48kHz 双声道 16 位 WAV 单独存入编辑历史，可回听、重命名、导出和删除；不会改写源文件或配音历史。网页预览不支持音频编辑。
+
 界面从左侧功能栏到侧栏、右侧工作区使用逐渐变亮的中性灰，内部编辑、试听面板进一步提亮；工作区顶部和右侧贴齐窗口，不使用装饰性分隔线。绿色主要用于选中态和操作强调，菜单与历史记录选中底色深于外层背景，悬停时保持选中色。常态仅保留字段、操作和必要状态；保存位置按需展开，文件缺失时自动显示。输入框关闭过渡与动画，聚焦时保留浅灰绿 1px 边框，不显示黑色外轮廓或阴影；选择框与按钮保留内侧 1px 焦点轮廓。错误与取消提示不隐藏。
 
 固定模型为 `mimo-v2.5-tts`，默认音色“苏打”。支持冰糖、茉莉、苏打、白桦、Mia、Chloe、Milo、Dean、mimo_default。默认风格为“用自然、亲切的语气朗读，语速适中。”；清空后不附加风格指令。
 
-本地导入只用于试听，不上传、不写入历史；替换文件或关闭页面时释放临时 Blob URL。当前未实现多供应商。
+配音页的本地导入只用于试听，不上传、不写入历史；替换文件或关闭页面时释放临时 Blob URL。音频编辑中的素材也不上传，只有明确保存的成品写入编辑历史。当前未实现多供应商。
 
 ## 历史记录管理
 
@@ -72,10 +78,15 @@ npm run tauri build  # 构建桌面应用及安装包
 
 - `src/App.tsx`：通用容器接口 `AppProps`，只接收 `children`、`className`、`style` 等原生容器属性；没有菜单、页面、导航或业务样式依赖。
 - `src/AudioWorkbench.tsx`：当前音频应用的使用方，组合默认侧栏、页面、弹窗和控制器。`main.tsx` 挂载它，默认布局样式位于 `AudioWorkbench.css`。
-- `src/hooks/useSpeechHistory.ts`：历史读取、选择、操作锁和并发快照；通过回调通知使用方更新预览，不依赖布局、播放器或草稿。
+- `src/hooks/useAudioHistory.ts`：按功能隔离的历史读取、选择、操作锁和并发快照；通过回调通知使用方更新预览，不依赖布局、播放器或草稿。
 - `src/hooks/useRecordNotifications.ts`：按记录隔离的通知状态。
 - `src/hooks/useSpeechDrafts.ts`：两个配音页的草稿、音频来源和 Blob 生命周期。
 - `src/hooks/useSpeechGeneration.ts`：配置、生成状态、重复提交保护、流式会话与取消；成功后返回记录给使用方。
+- `src/editor/types.ts`：素材／片段／轨道、编辑视图接口与 `AudioEditPort` 端口；不依赖 React 或 Tauri。
+- `src/editor/timeline.ts`：纯时间线规则、采样帧校验、碰撞／吸附、手势候选、提交与撤销快照。
+- `src/hooks/useAudioEditor.ts`：接收注入的 `AudioEditPort`，管理会话素材、编辑状态、撤销及异步试听／保存，不导入原生 API。
+- `src/hooks/useTimelineGesture.ts`：将指针坐标、滚动和缩放转换为时间线手势；取消不修改正式工程。
+- `src/components/AudioEditor.tsx`：只依赖编辑视图契约，展示素材库、所选属性和统一时间线。
 - `src/components/HistoryRecordMenu.tsx`：独立历史右键菜单，接收记录和操作回调，不调用原生 API。
 - `src/components/WorkbenchSidebar.tsx`：默认侧栏的展示与折叠状态；导航行为由使用方传入。
 - `src/components/HistoryRecordDialogs.tsx`：独立重命名／删除弹窗，管理表单和确认生命周期。
@@ -83,12 +94,14 @@ npm run tauri build  # 构建桌面应用及安装包
 - `src/components/HistoryDetail.tsx`：只展示记录、通知和播放器，不再管理菜单、表单或弹窗。
 - `src/components/SpeechWorkspace.tsx`：配音表单与试听视图；业务状态和操作由使用方传入。
 - `src/api/speech.ts`：类型化的原生命令与 Channel 入口。
+- `src/api/audioEdit.ts`：`AudioEditPort` 的 Tauri 适配器；由 `AudioWorkbench` 创建并注入控制器，原生命令不进入时间线规则和视图。
 - `src/audio/PcmPlayer.ts`：Web Audio 的 PCM 转换、排队、播放时钟、音量与资源释放，不调用模型或保存历史。
 - `src/components/RealtimeAudioPlayer.tsx`、`AudioPreview.tsx`：实时和文件播放展示。
 - `src/types.ts`：记录、预览、草稿、通知与历史操作的共享数据契约。
 - `src-tauri/src/tts.rs`：MiMo 客户端、认证、共享请求构造、普通 WAV 响应。
 - `src-tauri/src/tts_stream.rs`：增量 SSE 解码、音频 Base64 解码、采样对齐与结束校验。
 - `src-tauri/src/generation.rs`：不依赖 Tauri 的生成任务，负责调用、取消／提交边界、包确认和历史持久化。
+- `src-tauri/src/audio_edit.rs`、`audio_edit_decode.rs`、`audio_edit_render.rs`：会话素材、解码／重采样与分块混音。
 - `src-tauri/src/history.rs`：SQLite 记录、WAV 保存、流式临时文件、重命名／导出／删除及文件归属校验。
 - `src-tauri/src/lib.rs`：薄命令适配、二进制通道与窗口关闭时取消任务。
 
@@ -119,7 +132,7 @@ export function ConsumerLayout({ navigation, content }: ConsumerLayoutProps) {
 
 ## 文件与历史
 
-应用数据目录中，`history.sqlite3` 存元数据，`audio/` 存 WAV。文件独立命名、不覆盖，不自动清理已保存记录。新标题为原文规范化后的前 32 个字符。历史含原文及生成参数，属于本地明文数据。
+应用数据目录中，`history.sqlite3` 存两类历史元数据，配音 WAV 位于 `audio/`，编辑成品位于 `audio/edits/`；文件独立命名、不覆盖。音频编辑的会话缓存位于 `audio/.editing/`，正常退出时清理，异常退出残留不会导入历史。配音标题为原文规范化后的前 32 个字符，历史中的原文及生成参数属于本地明文数据。
 
 Windows 默认音频目录为 `%APPDATA%\com.audio-workbench.app\audio`。返回给界面与播放器的普通 Windows 路径不带 `\\?\` 前缀；必须使用扩展格式的长路径或特殊路径保留前缀。实际存储目录不变，已有历史无需迁移。
 
@@ -132,19 +145,25 @@ Windows 默认音频目录为 `%APPDATA%\com.audio-workbench.app\audio`。返回
 ### 原生命令
 
 - `get_tts_status()` → `{ configured: boolean }`
-- `generate_speech({ text, voice, style })` → `SpeechRecord`，整段生成并保存。
-- `generate_speech_stream({ text, voice, style, onAudio, onEvent })` → `SpeechRecord`，正常完成后才返回记录。
+- `generate_speech({ text, voice, style })` → `AudioRecord`，整段生成并保存。
+- `generate_speech_stream({ text, voice, style, onAudio, onEvent })` → `AudioRecord`，正常完成后才返回记录。
 - `onAudio`：`Channel<ArrayBuffer>`，有序原始 PCM，不传 Base64 或 JSON 数组。
 - `onEvent`：`{ taskId, phase }`，阶段为 `requesting`、`streaming`、`saving`；任务先注册，再发送首个事件。
 - `acknowledge_speech_audio({ taskId, sequence })`：确认已接受该 PCM 包，序号从 1 开始；每包确认后发送下一包。
 - `cancel_speech({ taskId })` → `boolean`，表示是否接受取消；已结束／提交中的任务返回 `false`。取消成功的生成请求以字符串“已取消生成”拒绝。
-- `list_speech_history()` → `SpeechRecord[]`，按记录时间从新到旧返回。
-- `get_speech_record({ id })` → `SpeechRecord`，读取最新元数据和文件存在状态。
-- `rename_speech_record({ id, title })` → `SpeechRecord`，只更新标题。
-- `export_speech_record({ id })` → `string | null`，系统对话框选择后返回实际导出路径；取消返回 `null`。前端不提供任意写入路径。
-- `delete_speech_record({ id })` → `void`，删除指定记录与托管文件；文件缺失也可删除记录。
+- `list_speech_history()` / `list_edit_history()` → `AudioRecord[]`，按记录时间从新到旧返回。
+- `get_audio_record({ kind, id })` → `AudioRecord`，读取最新元数据和文件存在状态。
+- `rename_audio_record({ kind, id, title })` → `AudioRecord`，只更新标题。
+- `export_audio_record({ kind, id })` → `string | null`，系统对话框选择后返回实际导出路径；取消返回 `null`。前端不提供任意写入路径。
+- `delete_audio_record({ kind, id })` → `void`，删除指定记录与托管文件；文件缺失也可删除记录。
+- `import_edit_files()` → `{ sources, errors }`：原生多选，每个文件分别返回结果。
+- `import_history_audio({ kind, id })` → `AudioSource`；`release_edit_source({ sourceId })` 释放会话素材。
+- `render_edit_preview({ clips })` → `{ previewId, path, clipped }`；`release_edit_preview({ previewId })` 释放试听文件。
+- `save_audio_edit({ clips })` → `{ record, clipped }`，保存新成品。
 
-`SpeechRecord` 含 `id`、`title`、`createdAt`（毫秒）、`text`、`model`、`voice`、`style`、`path`、`fileName`、`fileExists`。已保存文件通过 `convertFileSrc(path)` 回听，asset 访问仅允许 `$APPDATA/audio/**`。
+`AudioSource` 包含 `id`、`name`、48kHz 的 `frames` 和最多 2048 个 `peaks`；`EditClip` 包含 `id`、`sourceId`、源内半开区间 `startFrame`／`endFrame`、时间线 `offsetFrame` 和 `gain`。
+
+`AudioRecord` 含 `kind`（`speech` 或 `edit`）、`id`、`title`、`createdAt`（毫秒）、`text`、`model`、`voice`、`style`、`path`、`fileName`、`fileExists`。已保存文件通过 `convertFileSrc(path)` 回听，asset 访问仅允许 `$APPDATA/audio/**`。
 
 ### MiMo 契约
 
@@ -161,8 +180,12 @@ Windows 默认音频目录为 `%APPDATA%\com.audio-workbench.app\audio`。返回
 ## 已验证
 
 - 重构后真实整段生成、保存和历史回听正常。
-- `cargo test --lib`：Windows 下 34 个测试通过，覆盖 SSE／任务／WAV／历史及管理操作，包含文件锁导致删除／替换失败的保留与回滚。
+- `cargo test --manifest-path src-tauri/Cargo.toml --lib`：Windows 下 62 个测试通过，覆盖 SSE／任务、历史分类迁移与隔离、解码／重采样、裁剪／拼接／混音及失败清理。
 - `npm run build` 通过，仍有单包超过 500 KB 的体积提示。
+- `node --experimental-strip-types --test src/editor/timeline.test.mjs`：20 个纯时间线行为测试通过，覆盖同轨碰撞、跨轨重叠、吸附、裁剪边界、帧精度、取消、过期手势及一次提交／撤销。
+- 依赖反转重构后，在隔离的真实桌面实例验证素材导入不自动创建片段、重复拖入、首尾吸附、撞片拒绝、Esc 回滚、跨轨重叠、边缘连续滚动、缩放锚点与一次撤销／重做；0.25–0.75 秒片段试听为 0.5 秒，混合时间线可试听并保存。1200×860 和 760×600 无整页水平溢出；窄窗口素材可直接拖至时间线。
+- 界面精简后，真实桌面实例验证卡片浮层与波形候选切换、区域外放下及 Esc 清理、同轨重叠拒绝、右键／Shift+F10 菜单、复制快捷键与撤销、菜单删除、工具栏试听和保存；窄窗口拖动时外层工作区可随边缘持续滚动。
+- 新进程不恢复会话素材和片段，但能读取并播放已保存的编辑 WAV；正常关闭验证实例仅清理该实例缓存，保留仍运行实例的缓存。本次未调用收费模型。
 - 实际 Windows 桌面流式请求：生成尚未完成时，已收到 3.4 秒、试听 0.4 秒，待播放 2.9 秒。
 - 成功流式 WAV 为 24kHz／单声道／16 位，时长 12.32 秒，能从历史回听；末尾播完后没有自动重播。
 - 停止试听后仍保存完整记录；收到 PCM 后取消，不增加历史、不残留 `.part`，保留上一段音频。

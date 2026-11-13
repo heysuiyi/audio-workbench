@@ -8,7 +8,7 @@ use serde::Serialize;
 use tokio::sync::{Notify, oneshot};
 use uuid::Uuid;
 
-use crate::history::{HistoryStore, PendingSpeech, SpeechRecord};
+use crate::history::{AudioKind, AudioRecord, HistoryStore, PendingSpeech};
 use crate::tts::TtsService;
 
 const CANCELLED: &str = "已取消生成";
@@ -58,7 +58,7 @@ impl SpeechGeneration {
         text: String,
         voice: String,
         style: String,
-    ) -> Result<SpeechRecord, String> {
+    ) -> Result<AudioRecord, String> {
         let audio = self.tts.synthesize(&text, &voice, &style).await?;
         let history = self.history.clone();
         tokio::task::spawn_blocking(move || history.save(&audio, &text, &voice, &style))
@@ -73,7 +73,7 @@ impl SpeechGeneration {
         style: String,
         on_audio: F,
         on_event: G,
-    ) -> Result<SpeechRecord, String>
+    ) -> Result<AudioRecord, String>
     where
         F: Fn(Vec<u8>) -> Result<(), String> + Send + Sync,
         G: Fn(StreamEvent) -> Result<(), String> + Send + Sync,
@@ -181,37 +181,37 @@ impl SpeechGeneration {
         }
     }
 
-    pub async fn list_history(&self) -> Result<Vec<SpeechRecord>, String> {
+    pub async fn list_history(&self, kind: AudioKind) -> Result<Vec<AudioRecord>, String> {
         let history = self.history.clone();
-        tokio::task::spawn_blocking(move || history.list())
+        tokio::task::spawn_blocking(move || history.list(kind))
             .await
             .map_err(|_| "历史记录读取任务异常结束".to_owned())?
     }
 
-    pub async fn get_record(&self, id: String) -> Result<SpeechRecord, String> {
+    pub async fn get_record(&self, kind: AudioKind, id: String) -> Result<AudioRecord, String> {
         let history = self.history.clone();
-        tokio::task::spawn_blocking(move || history.get(&id))
+        tokio::task::spawn_blocking(move || history.get(kind, &id))
             .await
             .map_err(|_| "历史记录读取任务异常结束".to_owned())?
     }
 
-    pub async fn rename_record(&self, id: String, title: String) -> Result<SpeechRecord, String> {
+    pub async fn rename_record(&self, kind: AudioKind, id: String, title: String) -> Result<AudioRecord, String> {
         let history = self.history.clone();
-        tokio::task::spawn_blocking(move || history.rename(&id, &title))
+        tokio::task::spawn_blocking(move || history.rename(kind, &id, &title))
             .await
             .map_err(|_| "历史记录重命名任务异常结束".to_owned())?
     }
 
-    pub async fn delete_record(&self, id: String) -> Result<(), String> {
+    pub async fn delete_record(&self, kind: AudioKind, id: String) -> Result<(), String> {
         let history = self.history.clone();
-        tokio::task::spawn_blocking(move || history.delete(&id))
+        tokio::task::spawn_blocking(move || history.delete(kind, &id))
             .await
             .map_err(|_| "历史记录删除任务异常结束".to_owned())?
     }
 
-    pub async fn export_record(&self, id: String, destination: PathBuf) -> Result<(), String> {
+    pub async fn export_record(&self, kind: AudioKind, id: String, destination: PathBuf) -> Result<(), String> {
         let history = self.history.clone();
-        tokio::task::spawn_blocking(move || history.export(&id, &destination))
+        tokio::task::spawn_blocking(move || history.export(kind, &id, &destination))
             .await
             .map_err(|_| "音频导出任务异常结束".to_owned())?
     }
@@ -507,6 +507,6 @@ mod tests {
             .await;
         assert_eq!(result.unwrap_err(), CANCELLED);
         assert!(generation.tasks.tasks.lock().unwrap().is_empty());
-        assert!(generation.list_history().await.unwrap().is_empty());
+        assert!(generation.list_history(AudioKind::Speech).await.unwrap().is_empty());
     }
 }

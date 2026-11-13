@@ -2,17 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { SpeechGenerationMode } from "../api/speech";
 import { DEFAULT_SPEECH_STYLE } from "../speechDefaults";
-import type { SpeechDraft, SpeechRecord } from "../types";
+import type { SpeechDraft, AudioRecord } from "../types";
 
 export type DraftFields = Partial<Pick<SpeechDraft, "text" | "voice" | "style">>;
 
 export interface SpeechDraftController {
   drafts: Record<SpeechGenerationMode, SpeechDraft>;
   updateDraft: (mode: SpeechGenerationMode, changes: DraftFields) => void;
-  saveGenerated: (mode: SpeechGenerationMode, record: SpeechRecord) => void;
+  saveGenerated: (mode: SpeechGenerationMode, record: AudioRecord) => void;
   importAudio: (mode: SpeechGenerationMode, file: File) => void;
-  syncRecords: (records: SpeechRecord[]) => void;
-  removeRecord: (record: SpeechRecord) => void;
+  syncRecords: (records: AudioRecord[]) => void;
+  removeRecord: (record: AudioRecord) => void;
 }
 
 function createDraft(): SpeechDraft {
@@ -39,7 +39,7 @@ export function useSpeechDrafts(): SpeechDraftController {
     setDrafts((current) => ({ ...current, [mode]: { ...current[mode], ...changes } }));
   }, []);
 
-  const saveGenerated = useCallback((mode: SpeechGenerationMode, record: SpeechRecord) => {
+  const saveGenerated = useCallback((mode: SpeechGenerationMode, record: AudioRecord) => {
     const audio = {
       kind: "saved" as const,
       url: convertFileSrc(record.path),
@@ -55,7 +55,7 @@ export function useSpeechDrafts(): SpeechDraftController {
     setDrafts((current) => ({ ...current, [mode]: { ...current[mode], audio } }));
   }, []);
 
-  const syncRecords = useCallback((records: SpeechRecord[]) => {
+  const syncRecords = useCallback((records: AudioRecord[]) => {
     setDrafts((current) => {
       let next = current;
       for (const mode of ["batch", "stream"] as const) {
@@ -75,7 +75,7 @@ export function useSpeechDrafts(): SpeechDraftController {
     });
   }, []);
 
-  const removeRecord = useCallback((record: SpeechRecord) => {
+  const removeRecord = useCallback((record: AudioRecord) => {
     setDrafts((current) => {
       let next = current;
       for (const mode of ["batch", "stream"] as const) {

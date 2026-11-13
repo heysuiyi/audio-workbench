@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { SpeechRecord } from "../types";
+import type { AudioRecord, AudioRecordKind } from "../types";
 
 export interface TtsStatus {
   configured: boolean;
@@ -27,8 +27,8 @@ export function getTtsStatus(): Promise<TtsStatus> {
   return invoke<TtsStatus>("get_tts_status");
 }
 
-export function generateSpeech(input: SpeechGenerationInput): Promise<SpeechRecord> {
-  return invoke<SpeechRecord>("generate_speech", {
+export function generateSpeech(input: SpeechGenerationInput): Promise<AudioRecord> {
+  return invoke<AudioRecord>("generate_speech", {
     text: input.text,
     voice: input.voice,
     style: input.style ?? "",
@@ -38,10 +38,10 @@ export function generateSpeech(input: SpeechGenerationInput): Promise<SpeechReco
 export function generateSpeechStream(
   input: SpeechGenerationInput,
   handlers: SpeechStreamHandlers,
-): Promise<SpeechRecord> {
+): Promise<AudioRecord> {
   const onAudio = new Channel<ArrayBuffer>(handlers.onAudio);
   const onEvent = new Channel<SpeechStreamEvent>(handlers.onEvent);
-  return invoke<SpeechRecord>("generate_speech_stream", {
+  return invoke<AudioRecord>("generate_speech_stream", {
     text: input.text,
     voice: input.voice,
     style: input.style ?? "",
@@ -58,22 +58,26 @@ export function cancelSpeech(taskId: string): Promise<boolean> {
   return invoke<boolean>("cancel_speech", { taskId });
 }
 
-export function listSpeechHistory(): Promise<SpeechRecord[]> {
-  return invoke<SpeechRecord[]>("list_speech_history");
+export function listSpeechHistory(): Promise<AudioRecord[]> {
+  return invoke<AudioRecord[]>("list_speech_history");
 }
 
-export function getSpeechRecord(id: string): Promise<SpeechRecord> {
-  return invoke<SpeechRecord>("get_speech_record", { id });
+export function listEditHistory(): Promise<AudioRecord[]> {
+  return invoke<AudioRecord[]>("list_edit_history");
 }
 
-export function renameSpeechRecord(id: string, title: string): Promise<SpeechRecord> {
-  return invoke<SpeechRecord>("rename_speech_record", { id, title });
+export function getAudioRecord(kind: AudioRecordKind, id: string): Promise<AudioRecord> {
+  return invoke<AudioRecord>("get_audio_record", { kind, id });
 }
 
-export function deleteSpeechRecord(id: string): Promise<void> {
-  return invoke<void>("delete_speech_record", { id });
+export function renameAudioRecord(kind: AudioRecordKind, id: string, title: string): Promise<AudioRecord> {
+  return invoke<AudioRecord>("rename_audio_record", { kind, id, title });
 }
 
-export function exportSpeechRecord(id: string): Promise<string | null> {
-  return invoke<string | null>("export_speech_record", { id });
+export function deleteAudioRecord(kind: AudioRecordKind, id: string): Promise<void> {
+  return invoke<void>("delete_audio_record", { kind, id });
+}
+
+export function exportAudioRecord(kind: AudioRecordKind, id: string): Promise<string | null> {
+  return invoke<string | null>("export_audio_record", { kind, id });
 }

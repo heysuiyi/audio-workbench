@@ -10,7 +10,7 @@ import {
   type SpeechGenerationMode,
 } from "../api/speech";
 import { PcmPlayer, type PcmPlaybackSnapshot } from "../audio/PcmPlayer";
-import type { SpeechRecord } from "../types";
+import type { AudioRecord } from "../types";
 
 export type SpeechConfiguration = "checking" | "configured" | "missing" | "browser" | "error";
 export type SpeechGenerationPhase = "idle" | "requesting" | "streaming" | "saving" | "completed" | "cancelled" | "failed";
@@ -34,7 +34,7 @@ export interface SpeechGenerationView {
 }
 
 export interface SpeechGenerationController extends SpeechGenerationView {
-  generate: (input: SpeechGenerationInput, mode: SpeechGenerationMode) => Promise<SpeechRecord | null>;
+  generate: (input: SpeechGenerationInput, mode: SpeechGenerationMode) => Promise<AudioRecord | null>;
   canNavigate: () => boolean;
 }
 
@@ -175,7 +175,7 @@ export function useSpeechGeneration(): SpeechGenerationController {
   async function generate(
     input: SpeechGenerationInput,
     mode: SpeechGenerationMode,
-  ): Promise<SpeechRecord | null> {
+  ): Promise<AudioRecord | null> {
     const text = input.text.trim();
     if (!mounted.current || requestInFlight.current || configuration !== "configured" || !text) {
       return null;
@@ -196,7 +196,7 @@ export function useSpeechGeneration(): SpeechGenerationController {
     const request = { text, voice: input.voice, style: input.style?.trim() ?? "" };
 
     try {
-      let record: SpeechRecord;
+      let record: AudioRecord;
       if (mode === "stream") {
         session.player = new PcmPlayer((snapshot) => {
           if (isCurrent(session)) setPlayback(snapshot);

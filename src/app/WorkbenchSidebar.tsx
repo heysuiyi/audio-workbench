@@ -49,14 +49,14 @@ function WorkbenchSidebar({
         >
           流式配音
         </Button>}
-        <HistoryList
+      </nav>
+      <HistoryList
           feature={feature}
           history={history}
           disabled={disabled}
           onSelectRecord={onSelectRecord}
           onRequestDialog={onRequestDialog}
-        />
-      </nav>
+      />
     </aside>
   );
 }

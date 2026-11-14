@@ -3,6 +3,92 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use rusqlite::params;
 
+fn valid_wav(tag: &str) -> &'static [u8] {
+    // Keep fixture recordings distinct, so preservation checks detect replacement.
+    static WAVS: std::sync::OnceLock<std::collections::HashMap<&'static str, Vec<u8>>> = std::sync::OnceLock::new();
+    WAVS.get_or_init(|| {
+        ["default", "known", "legacy", "speech bytes", "edit bytes", "RIFF-test-WAVE", "existing recording", "new audio", "keep this recording", "speech remains", "keep previous recording", "other managed audio", "keep other audio"].into_iter().enumerate().map(|(index, tag)| {
+            let mut bytes = crate::storage::audio::wav_validation::test_wav();
+            bytes[44..46].copy_from_slice(&((index + 1) as i16).to_le_bytes());
+            (tag, bytes)
+        }).collect()
+    }).get(tag).expect("known WAV fixture")
+}
+
+mod reliability_tests {
+    use super::*;
+
+    #[test]
+    fn truncated_stream_staging_file_fails_before_publication() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = test_history(temp.path().to_owned()).unwrap();
+        let mut pending = store.begin_stream("test", "voice", "").unwrap();
+        pending.append(&[0, 0, 1, 0]).unwrap();
+        let path = PathBuf::from(&pending.record.path);
+        OpenOptions::new().write(true).open(path.with_extension("part")).unwrap().set_len(44).unwrap();
+        assert_eq!(pending.finish().unwrap_err().code, ErrorCode::InvalidAudio);
+        assert!(!path.exists());
+        assert!(!path.with_extension("part").exists());
+        assert!(store.list(AudioKind::Speech).unwrap().is_empty());
+    }
+
+    #[test]
+    fn incomplete_generation_never_enters_history_or_overwrites_valid_audio() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = test_history(temp.path().to_owned()).unwrap();
+        let old = store.save(valid_wav("default"), "previous", "voice", "").unwrap();
+        for length in [0, 12, 44, valid_wav("default").len() - 1] {
+            assert_eq!(store.save(&valid_wav("default")[..length], "bad", "voice", "").unwrap_err().code, ErrorCode::InvalidAudio);
+            assert_eq!(store.list(AudioKind::Speech).unwrap().as_slice(), std::slice::from_ref(&old));
+            assert_eq!(fs::read(&old.path).unwrap(), valid_wav("default"));
+            assert_eq!(fs::read_dir(temp.path().join("audio")).unwrap().count(), 2);
+        }
+    }
+
+    #[test]
+    fn restart_and_refresh_quarantine_corrupt_files_without_removing_bytes_or_metadata() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = test_history(temp.path().to_owned()).unwrap();
+        let old = store.save(valid_wav("default"), "keep", "voice", "").unwrap();
+        let broken = store.save(valid_wav("default"), "damaged later", "voice", "").unwrap();
+        let bad_bytes = &valid_wav("default")[..45];
+        fs::write(&broken.path, bad_bytes).unwrap();
+        let audio = temp.path().join("audio");
+        fs::write(audio.join("legacy-broken.wav"), bad_bytes).unwrap();
+        fs::write(audio.join("legacy-valid.wav"), valid_wav("default")).unwrap();
+        fs::write(audio.join("abandoned.part"), bad_bytes).unwrap();
+        // Old rows remain visible but disabled, and cannot enter native consumers.
+        assert!(!store.get(AudioKind::Speech, &broken.id).unwrap().file_exists);
+        assert_eq!(store.audio_path(AudioKind::Speech, &broken.id).unwrap_err().code, ErrorCode::InvalidAudio);
+        let exports = tempfile::tempdir().unwrap();
+        let destination = exports.path().join("existing.wav");
+        fs::write(&destination, b"previous export").unwrap();
+        assert_eq!(store.export(AudioKind::Speech, &broken.id, &destination).unwrap_err().code, ErrorCode::InvalidAudio);
+        assert_eq!(fs::read(&destination).unwrap(), b"previous export");
+        drop(store);
+        for _ in 0..2 {
+            let reopened = test_history(temp.path().to_owned()).unwrap();
+            let rows = reopened.list(AudioKind::Speech).unwrap();
+            assert_eq!(rows.len(), 3);
+            assert!(!rows.iter().find(|row| row.id == broken.id).unwrap().file_exists);
+            assert!(rows.iter().find(|row| row.id == old.id).unwrap().file_exists);
+            assert!(rows.iter().any(|row| row.file_name == "legacy-valid.wav" && row.file_exists));
+            assert!(!rows.iter().any(|row| row.file_name == "legacy-broken.wav"));
+        }
+        assert_eq!(fs::read(&broken.path).unwrap(), bad_bytes);
+        assert_eq!(fs::read(audio.join("legacy-broken.wav")).unwrap(), bad_bytes);
+        assert_eq!(fs::read(audio.join("abandoned.part")).unwrap(), bad_bytes);
+        assert_eq!(fs::read(&old.path).unwrap(), valid_wav("default"));
+        // A manually repaired file becomes available on refresh, without a new row.
+        fs::write(&broken.path, valid_wav("default")).unwrap();
+        let reopened = test_history(temp.path().to_owned()).unwrap();
+        assert!(reopened.get(AudioKind::Speech, &broken.id).unwrap().file_exists);
+    }
+}
+
+
+
+
 
 fn wav_header(pcm_bytes: u32) -> [u8; 44] {
     let mut header = [0; 44];
@@ -31,8 +117,8 @@ mod metadata_tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let audio = directory.path().join("audio");
         fs::create_dir(&audio).expect("audio directory");
-        fs::write(audio.join("known.wav"), b"known").expect("known audio");
-        fs::write(audio.join("legacy.wav"), b"legacy").expect("legacy audio");
+        fs::write(audio.join("known.wav"), valid_wav("known")).expect("known audio");
+        fs::write(audio.join("legacy.wav"), valid_wav("legacy")).expect("legacy audio");
         let connection = Connection::open(directory.path().join("history.sqlite3")).expect("old database");
         connection.execute_batch(
             "CREATE TABLE speech_history (
@@ -70,9 +156,9 @@ mod metadata_tests {
     fn kinds_isolate_listing_and_all_record_operations() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let store = test_history(directory.path().to_owned()).expect("history store");
-        let speech = store.save(b"speech bytes", "speech", "voice", "").expect("speech");
+        let speech = store.save(valid_wav("speech bytes"), "speech", "voice", "").expect("speech");
         let edit_path = directory.path().join("audio").join("edits").join("edit.wav");
-        fs::write(&edit_path, b"edit bytes").expect("edit audio");
+        fs::write(&edit_path, valid_wav("edit bytes")).expect("edit audio");
         store.connect().expect("database").execute(
             "INSERT INTO speech_history (id, title, created_at, file_name, kind)
              VALUES ('edit-id', 'edit title', 456, 'edit.wav', 'edit')", []
@@ -98,12 +184,12 @@ mod metadata_tests {
         assert_eq!(store.rename(AudioKind::Edit, "edit-id", " 编辑 ").expect("rename edit").title, "编辑");
         assert_eq!(store.rename(AudioKind::Speech, &speech.id, "语音").expect("rename speech").title, "语音");
         store.export(AudioKind::Edit, "edit-id", &destination).expect("export edit");
-        assert_eq!(fs::read(&destination).expect("exported edit"), b"edit bytes");
+        assert_eq!(fs::read(&destination).expect("exported edit"), valid_wav("edit bytes"));
         assert_eq!(store.export(AudioKind::Edit, "edit-id", &directory.path().join("audio").join("edits").join("copy.wav")).unwrap_err().code, ErrorCode::UnsafePath);
         store.delete(AudioKind::Edit, "edit-id").expect("delete edit");
         assert!(!edit_path.exists());
-        assert_eq!(fs::read(&speech.path).expect("speech retained"), b"speech bytes");
-        assert_eq!(fs::read(&destination).expect("export retained"), b"edit bytes");
+        assert_eq!(fs::read(&speech.path).expect("speech retained"), valid_wav("speech bytes"));
+        assert_eq!(fs::read(&destination).expect("export retained"), valid_wav("edit bytes"));
         assert!(store.list(AudioKind::Edit).expect("empty edit list").is_empty());
         assert_eq!(store.list(AudioKind::Speech).expect("speech retained").len(), 1);
     }
@@ -145,7 +231,7 @@ mod metadata_tests {
         let store = test_history(directory.path().to_owned()).expect("history store");
         let text = " \n你好\t世界  12345678901234567890123456789012345\n ";
         let saved = store
-            .save(b"RIFF-test-WAVE", text, "mimo_default", "  轻声朗读 \n")
+            .save(valid_wav("RIFF-test-WAVE"), text, "mimo_default", "  轻声朗读 \n")
             .expect("save speech");
         assert_eq!(saved.title, "你好 世界 1234567890123456789012345…");
         assert_eq!(saved.title.chars().count(), 32);
@@ -157,7 +243,7 @@ mod metadata_tests {
         assert!(PathBuf::from(&saved.path).is_absolute());
         #[cfg(windows)]
         assert!(!saved.path.starts_with(r"\\?\"), "ordinary paths must be copyable");
-        assert_eq!(fs::read(&saved.path).expect("saved audio"), b"RIFF-test-WAVE");
+        assert_eq!(fs::read(&saved.path).expect("saved audio"), valid_wav("RIFF-test-WAVE"));
         drop(store);
 
         let reopened = test_history(directory.path().to_owned()).expect("reopen history");
@@ -174,7 +260,7 @@ mod metadata_tests {
         let audio_dir = directory.path().join("audio");
         fs::create_dir(&audio_dir).expect("audio directory");
         let legacy_path = audio_dir.join("existing-audio.WaV");
-        fs::write(&legacy_path, b"existing recording").expect("legacy audio");
+        fs::write(&legacy_path, valid_wav("existing recording")).expect("legacy audio");
         fs::write(audio_dir.join("ignored.mp3"), b"not a wav").expect("ignored audio");
         fs::create_dir(audio_dir.join("directory.wav")).expect("ignored directory");
 
@@ -196,7 +282,7 @@ mod metadata_tests {
             .expect("legacy timestamp");
         assert_eq!(legacy.created_at, epoch_millis(timestamp).expect("timestamp"));
         let saved = store
-            .save(b"new audio", "保留真实文字", "mimo_default", "轻声")
+            .save(valid_wav("new audio"), "保留真实文字", "mimo_default", "轻声")
             .expect("save known metadata");
         let expected = store.list(AudioKind::Speech).expect("all records");
         assert_eq!(expected.len(), 2);
@@ -215,7 +301,7 @@ mod metadata_tests {
         let audio_dir = directory.path().join("audio");
         fs::create_dir(&audio_dir).expect("audio directory");
         let legacy_path = audio_dir.join("existing.wav");
-        fs::write(&legacy_path, b"keep this recording").expect("legacy audio");
+        fs::write(&legacy_path, valid_wav("keep this recording")).expect("legacy audio");
         let store = test_history(directory.path().to_owned()).expect("history store");
 
         // Model a database schema lost after startup, without a failure-injection hook.
@@ -226,13 +312,13 @@ mod metadata_tests {
             .expect("remove database table");
         drop(connection);
 
-        let error = store.save(b"new audio", "新配音", "mimo_default", "").unwrap_err();
+        let error = store.save(valid_wav("new audio"), "新配音", "mimo_default", "").unwrap_err();
         assert_eq!(error.code, ErrorCode::Database);
         assert!(std::error::Error::source(&error).expect("database cause").is::<rusqlite::Error>());
         assert!(!serde_json::to_string(&error).expect("IPC payload").contains("speech_history"));
         assert_eq!(
             fs::read(&legacy_path).expect("legacy audio remains"),
-            b"keep this recording"
+            valid_wav("keep this recording")
         );
         assert_eq!(fs::read_dir(&audio_dir).expect("audio entries").count(), 2);
     }
@@ -276,7 +362,7 @@ mod edit_tests {
     fn edit_publication_is_isolated_and_history_operations_preserve_speech() {
         let temp = tempfile::tempdir().expect("temp directory");
         let store = test_history(temp.path().join("data")).expect("history");
-        let speech = store.save(b"speech remains", "原配音", "voice", "").expect("speech");
+        let speech = store.save(valid_wav("speech remains"), "原配音", "voice", "").expect("speech");
         let mut pending = store.begin_edit().expect("begin edit");
         let part = PathBuf::from(&pending.record.path).with_extension("part");
         let final_path = PathBuf::from(&pending.record.path);
@@ -312,7 +398,7 @@ mod edit_tests {
         store.delete(AudioKind::Edit, &edit.id).expect("delete edit");
         assert!(!final_path.exists());
         assert_eq!(fs::read(&export).expect("export remains"), exported);
-        assert_eq!(fs::read(store.list(AudioKind::Speech).expect("speech")[0].path.clone()).expect("speech remains"), b"speech remains");
+        assert_eq!(fs::read(store.list(AudioKind::Speech).expect("speech")[0].path.clone()).expect("speech remains"), valid_wav("speech remains"));
         assert!(store.list(AudioKind::Edit).expect("edit").is_empty());
     }
 
@@ -335,7 +421,7 @@ mod edit_tests {
     fn failed_edit_insert_cleans_published_file_and_part() {
         let temp = tempfile::tempdir().expect("temp directory");
         let store = test_history(temp.path().to_owned()).expect("history");
-        let speech = store.save(b"speech remains", "原配音", "voice", "").expect("speech");
+        let speech = store.save(valid_wav("speech remains"), "原配音", "voice", "").expect("speech");
         let mut pending = store.begin_edit().expect("begin edit");
         let part = PathBuf::from(&pending.record.path).with_extension("part");
         let final_path = PathBuf::from(&pending.record.path);
@@ -463,7 +549,7 @@ mod stream_tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let store = test_history(directory.path().to_owned()).expect("history store");
         let previous = store
-            .save(b"keep previous recording", "旧配音", "mimo_default", "")
+            .save(valid_wav("keep previous recording"), "旧配音", "mimo_default", "")
             .expect("previous recording");
         let unrelated_part = store.storage.directory_for_kind(AudioKind::Speech).expect("audio directory").join("unrelated.part");
         fs::write(&unrelated_part, b"keep unrelated part").expect("unrelated partial file");
@@ -480,7 +566,7 @@ mod stream_tests {
         assert!(!final_path.exists());
         assert_eq!(
             fs::read(&previous.path).expect("previous audio remains"),
-            b"keep previous recording"
+            valid_wav("keep previous recording")
         );
         assert_eq!(
             fs::read(&unrelated_part).expect("unrelated partial remains"),
@@ -519,7 +605,7 @@ mod stream_tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let store = test_history(directory.path().to_owned()).expect("history store");
         let previous = store
-            .save(b"keep previous recording", "旧配音", "mimo_default", "")
+            .save(valid_wav("keep previous recording"), "旧配音", "mimo_default", "")
             .expect("previous recording");
         let mut pending = store
             .begin_stream("不能入库", "mimo_default", "")
@@ -542,7 +628,7 @@ mod stream_tests {
         assert!(!final_path.exists());
         assert_eq!(
             fs::read(&previous.path).expect("previous audio remains"),
-            b"keep previous recording"
+            valid_wav("keep previous recording")
         );
         assert_eq!(store.list(AudioKind::Speech).expect("previous history remains"), vec![previous]);
         assert_eq!(fs::read_dir(&store.storage.directory_for_kind(AudioKind::Speech).expect("audio directory")).expect("audio entries").count(), 2);
@@ -663,7 +749,7 @@ mod management_tests {
     fn export_rejects_invalid_and_managed_targets_without_changing_any_audio() {
         let (_directory, store, record, audio) = fixture();
         let exports = tempfile::tempdir().expect("export directory");
-        let other = store.save(b"other managed audio", "另一条", "voice", "").expect("other record");
+        let other = store.save(valid_wav("other managed audio"), "另一条", "voice", "").expect("other record");
         let nested = store.storage.directory_for_kind(AudioKind::Speech).expect("audio directory").join("nested");
         fs::create_dir(&nested).expect("managed subdirectory");
         let invalid = [
@@ -680,7 +766,7 @@ mod management_tests {
         assert!(!nested.join("export.wav").exists());
         assert!(fs::read_dir(exports.path()).expect("export directory").next().is_none());
         assert_eq!(fs::read(&record.path).expect("source remains"), audio);
-        assert_eq!(fs::read(&other.path).expect("other managed audio remains"), b"other managed audio");
+        assert_eq!(fs::read(&other.path).expect("other managed audio remains"), valid_wav("other managed audio"));
         assert_eq!(store.get(AudioKind::Speech, &record.id).expect("source record"), record);
         assert_eq!(store.get(AudioKind::Speech, &other.id).expect("other record"), other);
     }
@@ -716,7 +802,7 @@ mod management_tests {
         let exports = tempfile::tempdir().expect("export directory");
         let destination = exports.path().join("exported.wav");
         store.export(AudioKind::Speech, &record.id, &destination).expect("export fixture");
-        let other = store.save(b"keep other audio", "另一条", "voice", "").expect("other record");
+        let other = store.save(valid_wav("keep other audio"), "另一条", "voice", "").expect("other record");
         let mut pending = store.begin_stream("流式配音", "voice", "").expect("live stream");
         pending.append(&[0x34, 0x12]).expect("pending PCM");
         let part = PathBuf::from(&pending.record.path).with_extension("part");

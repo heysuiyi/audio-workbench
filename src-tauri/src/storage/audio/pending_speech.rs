@@ -91,6 +91,8 @@ impl PendingSpeechFile {
             .map_err(|error| AppError::with_source(ErrorCode::FileWrite, WRITE_ERROR, error))?;
         drop(self.file.take());
 
+        super::wav_validation::validate_path(&self.part_path)?;
+
         // A same-directory hard link publishes atomically without replacing any
         // existing file; portable rename would overwrite a colliding target.
         fs::hard_link(&self.part_path, &self.final_path).map_err(|error| {

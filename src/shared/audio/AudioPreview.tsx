@@ -129,8 +129,8 @@ function AudioPreview({ audio, generating = false, onImport, onPlay, transportTa
           {!audio && <Spin size="small" aria-label="正在等待生成结果" />}
         </Typography.Paragraph>
       )}
-      {missing && <Alert type="warning" title="音频文件缺失"
-        description="文件可能已移动或删除，请刷新历史记录或重新导入。" showIcon />}
+      {missing && <Alert type="warning" title="音频文件缺失或无效"
+        description="文件可能已移动、删除或损坏。请刷新状态，或重新生成／导入完整音频。" showIcon />}
       {error && <Alert type="error" title={error} showIcon />}
     </div>
   ) : null;

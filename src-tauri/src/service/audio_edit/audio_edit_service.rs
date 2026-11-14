@@ -8,12 +8,14 @@ use crate::service::history::history_service::HistoryService;
 
 use super::edit_session::EditSession;
 use super::renderer::render_audio_into;
+use super::project::{ProjectStore, SaveProject, ProjectSummary, OpenProject};
 
 const TASK_ERROR: &str = "音频导入任务异常结束";
 
 struct ServiceInner {
     history: HistoryService,
     session: EditSession,
+    projects: ProjectStore,
 }
 
 #[derive(Clone)]
@@ -44,8 +46,9 @@ impl Drop for PendingPreviewResult {
 
 impl AudioEditService {
     pub(crate) fn new(data_dir: PathBuf, history: HistoryService) -> AppResult<Self> {
-        let session = EditSession::new(data_dir)?;
-        Ok(Self { inner: Arc::new(ServiceInner { history, session }) })
+        let session = EditSession::new(data_dir.clone())?;
+        let projects = ProjectStore::new(&data_dir)?;
+        Ok(Self { inner: Arc::new(ServiceInner { history, session, projects }) })
     }
 
     // Paths are selected by the native dialog, never deserialized from IPC.
@@ -117,6 +120,30 @@ impl AudioEditService {
 
     pub(crate) fn shutdown_and_wait(&self) {
         self.inner.session.shutdown_and_wait();
+    }
+
+    pub(crate) async fn list_projects(&self) -> AppResult<Vec<ProjectSummary>> {
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || service.inner.projects.list()).await
+            .map_err(|error| AppError::with_source(ErrorCode::TaskFailed, "工程列表读取失败", error))?
+    }
+
+    pub(crate) async fn save_project(&self, request: SaveProject) -> AppResult<ProjectSummary> {
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || service.inner.projects.save(&service.inner.session, request)).await
+            .map_err(|error| AppError::with_source(ErrorCode::TaskFailed, "工程保存失败", error))?
+    }
+
+    pub(crate) async fn open_project(&self, id: String) -> AppResult<OpenProject> {
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || service.inner.projects.open(&service.inner.session, &id)).await
+            .map_err(|error| AppError::with_source(ErrorCode::TaskFailed, "工程打开失败", error))?
+    }
+
+    pub(crate) async fn relink_project_source(&self, id: String, asset_id: String, path: PathBuf) -> AppResult<AudioSource> {
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || service.inner.projects.relink(&service.inner.session, &id, &asset_id, &path)).await
+            .map_err(|error| AppError::with_source(ErrorCode::TaskFailed, "素材重新定位失败", error))?
     }
 }
 

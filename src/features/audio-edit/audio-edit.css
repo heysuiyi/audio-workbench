@@ -153,3 +153,6 @@
   .edit-zoom input { width: 100%; }
   .edit-timeline-tools > .ant-btn:not(.ant-btn-sm) { padding-inline: 12px; }
 }
+.edit-project-toolbar { padding: 16px; border: 1px solid var(--border-color, #8885); border-radius: 12px; }
+.edit-project-toolbar p { margin: 10px 0 4px; }
+.edit-project-toolbar small { opacity: .75; }

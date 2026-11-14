@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Spin } from "antd";
+import { Alert, Button, Input, Select, Space, Spin } from "antd";
 import { SlidersOutlined } from "@ant-design/icons";
 import type { AudioRecord } from "../../history/types";
 import type { AudioEditorController } from "../types";
@@ -32,6 +32,26 @@ function AudioEditor({ editor, speechRecords, editRecords, onPlay }: Props) {
 
   return <section className="edit-workspace" aria-label="音频编辑工作区">
     {!editor.desktop && <Alert type="info" showIcon title="请使用桌面应用编辑音频" />}
+    <section className="edit-project-toolbar" aria-label="工程管理">
+      <Space wrap>
+        <Input aria-label="工程名称" value={editor.projectName} maxLength={80}
+          disabled={!editor.desktop || locked || editor.importing} style={{ width: 180 }}
+          onChange={(event) => editor.setProjectName(event.target.value)} />
+        <Button disabled={!editor.desktop || locked || editor.importing} onClick={() => { void editor.newProject(); }}>新建工程</Button>
+        <Select aria-label="打开工程（含自动恢复）" placeholder="打开工程（含自动恢复）" value={null}
+          style={{ width: 240 }} disabled={!editor.desktop || locked || editor.importing}
+          onOpenChange={(open) => { if (open) void editor.refreshProjects(); }}
+          options={editor.projects.map((p) => ({ value: p.id, label: `${p.name} · ${new Date(p.savedAt).toLocaleString()}` }))}
+          onChange={(id: string) => { void editor.openProject(id); }} />
+        <Button type="primary" disabled={!editor.desktop || locked || editor.importing || editor.invalid || !!editor.missingSources.length}
+          loading={editor.projectBusy} onClick={() => { void editor.saveProject(); }}>保存工程</Button>
+      </Space>
+      <p role="status" aria-live="polite">{editor.projectStatus}</p>
+      <small>素材随工程托管。新建或切换前会自动保存当前作品；自动保存间隔 1.5 秒，未完成写入的改动可能丢失。</small>
+      {editor.missingSources.length > 0 && <Alert type="error" showIcon title="工程素材丢失或内容校验失败"
+        description={<ul>{editor.missingSources.map((source) => <li key={source.assetId}>{source.name} <Button size="small"
+          disabled={locked || editor.importing} onClick={() => { void editor.relinkSource(source.assetId); }}>重新定位原文件</Button></li>)}</ul>} />}
+    </section>
     <div className="edit-studio-top">
       <AudioLibrary editor={editor} speechRecords={speechRecords} editRecords={editRecords} gesture={viewport.gesture} locked={locked} />
       <section className="edit-inspector" aria-labelledby="edit-inspector-title">

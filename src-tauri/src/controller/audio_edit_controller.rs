@@ -3,6 +3,37 @@ use crate::model::audio_edit::{AudioSource, EditClip, ImportError, ImportResult,
 use crate::model::audio_record::AudioKind;
 use crate::service::audio_edit::audio_edit_service::AudioEditService;
 use tauri_plugin_dialog::DialogExt;
+use crate::service::audio_edit::project::{SaveProject, ProjectSummary, OpenProject};
+
+#[tauri::command]
+pub(crate) async fn list_edit_projects(service: tauri::State<'_, AudioEditService>) -> AppResult<Vec<ProjectSummary>> {
+    service.list_projects().await
+}
+
+#[tauri::command]
+pub(crate) async fn save_edit_project(service: tauri::State<'_, AudioEditService>, request: SaveProject) -> AppResult<ProjectSummary> {
+    service.save_project(request).await
+}
+
+#[tauri::command]
+pub(crate) async fn open_edit_project(service: tauri::State<'_, AudioEditService>, id: String) -> AppResult<OpenProject> {
+    service.open_project(id).await
+}
+
+#[tauri::command]
+pub(crate) async fn relink_edit_project_source(
+    window: tauri::WebviewWindow,
+    service: tauri::State<'_, AudioEditService>,
+    id: String,
+    asset_id: String,
+) -> AppResult<Option<AudioSource>> {
+    let selected = tokio::task::spawn_blocking(move || window.dialog().file().set_parent(&window)
+        .set_title("重新定位原音频素材（内容必须一致）").add_filter("音频", &["wav", "mp3", "m4a"]).blocking_pick_file())
+        .await.map_err(|error| AppError::with_source(ErrorCode::DialogFailed, "无法打开素材对话框", error))?;
+    let Some(selected) = selected else { return Ok(None) };
+    let path = selected.into_path().map_err(|_| AppError::new(ErrorCode::InvalidInput, "请选择本地音频文件"))?;
+    service.relink_project_source(id, asset_id, path).await.map(Some)
+}
 
 #[tauri::command]
 pub(crate) async fn import_edit_files(

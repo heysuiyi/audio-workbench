@@ -41,7 +41,7 @@ impl Drop for SessionDirectory {
 
 // A distinct directory makes cleanup safe even if opening the PCM cache fails:
 // no colliding or pre-existing file can be removed by this import.
-struct SourceCache {
+pub(super) struct SourceCache {
     directory: PathBuf,
     path: PathBuf,
     frames: u64,
@@ -49,11 +49,11 @@ struct SourceCache {
 }
 
 impl SourceCache {
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         &self.path
     }
 
-    fn frames(&self) -> u64 {
+    pub(super) fn frames(&self) -> u64 {
         self.frames
     }
 }
@@ -121,6 +121,26 @@ pub(super) struct EditSession {
 }
 
 impl EditSession {
+    pub(super) fn acquire_source(&self, id: &str) -> AppResult<Arc<SourceCache>> {
+        self.sources.lock().map_err(|_| AppError::new(ErrorCode::Internal, LOCK_ERROR))?
+            .by_id.get(id).cloned().ok_or_else(|| AppError::new(ErrorCode::SourceNotFound, SOURCE_ERROR))
+    }
+
+    // Persisted identity belongs to the project. Each reopen gets a new session/cache ID.
+    pub(super) fn restore_cache(&self, path: &Path, descriptor: &AudioSource) -> AppResult<AudioSource> {
+        let session = {
+            let sources = self.sources.lock().map_err(|_| AppError::new(ErrorCode::Internal, LOCK_ERROR))?;
+            if sources.closed { return Err(AppError::new(ErrorCode::SessionClosed, CLOSED_ERROR)); }
+            sources.session.clone().ok_or_else(|| AppError::new(ErrorCode::SessionClosed, CLOSED_ERROR))?
+        };
+        let directory = create_unique_directory(&session.path)?;
+        let id = Uuid::new_v4().to_string();
+        let cache = SourceCache { path: directory.join(format!("{id}.pcm")), directory,
+            frames: descriptor.frames, _session: session };
+        fs::copy(path, &cache.path).map_err(|error| AppError::with_source(ErrorCode::FileAccess, "无法恢复工程素材", error))?;
+        self.register_source(PendingSource { source: AudioSource { id, ..descriptor.clone() }, cache: Arc::new(cache) })
+    }
+
     pub(super) fn new(data_dir: PathBuf) -> AppResult<Self> {
         let data_dir = fs::canonicalize(data_dir)
             .map_err(|error| AppError::with_source(ErrorCode::FileAccess, SESSION_ERROR, error))?;

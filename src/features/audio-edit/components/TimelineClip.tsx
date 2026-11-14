@@ -18,7 +18,10 @@ type Props = {
 
 function TimelineClipView({ editor, clip, ghost = false, gesture, scale, locked, clipMenuId, setClipMenuId }: Props) {
   const source = editor.sources.find((item) => item.id === clip.sourceId);
-  if (!source) return null;
+  if (!source) return <div className="edit-timeline-clip is-invalid" role="alert"
+    style={{ left: clip.offsetFrame * scale, width: Math.max(30, (clip.endFrame - clip.startFrame) * scale) }}>
+    素材缺失：{editor.missingSources.find((item) => item.sourceId === clip.sourceId)?.name ?? clip.sourceId}
+  </div>;
   const invalid = ghost && (!editor.gesture?.valid || !gesture.overTimeline);
   const duration = clip.endFrame - clip.startFrame;
   const clipElement = <div key={ghost ? `ghost-${clip.id}` : clip.id}

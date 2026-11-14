@@ -133,10 +133,6 @@ function AudioWorkbench() {
           generation={speech}
           onChange={(changes) => drafts.updateDraft(mode, changes)}
           onGenerate={() => { void generateSpeech(); }}
-          onImport={(file) => {
-            speech.stopPreview();
-            drafts.importAudio(mode, file);
-          }}
         />
       )}
     </WorkbenchLayout>

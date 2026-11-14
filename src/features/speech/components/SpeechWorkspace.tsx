@@ -15,10 +15,9 @@ interface SpeechWorkspaceProps {
   generation: SpeechGenerationView;
   onChange: (changes: Partial<Pick<SpeechDraft, "text" | "voice" | "style">>) => void;
   onGenerate: () => void;
-  onImport: (file: File) => void;
 }
 
-function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate, onImport }: SpeechWorkspaceProps) {
+function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate }: SpeechWorkspaceProps) {
   const { text, voice, style, audio } = draft;
   const {
     configuration, generating, generationMode, phase, generationError,
@@ -61,7 +60,6 @@ function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate, onImpo
               key={`${mode}:${audio?.url ?? "empty"}`}
               audio={audio}
               generating={generating}
-              onImport={audio ? undefined : onImport}
               onPlay={stopPreview}
               transportTarget={transportTarget}
               notificationTarget={notificationTarget}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { SpeechDraft, SpeechGenerationMode } from "../types";
 import { DEFAULT_SPEECH_STYLE } from "../defaults";
@@ -10,7 +10,6 @@ export interface SpeechDraftController {
   drafts: Record<SpeechGenerationMode, SpeechDraft>;
   updateDraft: (mode: SpeechGenerationMode, changes: DraftFields) => void;
   saveGenerated: (mode: SpeechGenerationMode, record: AudioRecord) => void;
-  importAudio: (mode: SpeechGenerationMode, file: File) => void;
   syncRecords: (records: AudioRecord[]) => void;
   removeRecord: (record: AudioRecord) => void;
 }
@@ -24,17 +23,6 @@ export function useSpeechDrafts(): SpeechDraftController {
     batch: createDraft(),
     stream: createDraft(),
   }));
-  const batchAudio = drafts.batch.audio;
-  const streamAudio = drafts.stream.audio;
-
-  useEffect(() => () => {
-    if (batchAudio?.kind === "local") URL.revokeObjectURL(batchAudio.url);
-  }, [batchAudio]);
-
-  useEffect(() => () => {
-    if (streamAudio?.kind === "local") URL.revokeObjectURL(streamAudio.url);
-  }, [streamAudio]);
-
   const updateDraft = useCallback((mode: SpeechGenerationMode, changes: DraftFields) => {
     setDrafts((current) => ({ ...current, [mode]: { ...current[mode], ...changes } }));
   }, []);
@@ -49,11 +37,6 @@ export function useSpeechDrafts(): SpeechDraftController {
       path: record.path,
       fileExists: record.fileExists,
     };
-    setDrafts((current) => ({ ...current, [mode]: { ...current[mode], audio } }));
-  }, []);
-
-  const importAudio = useCallback((mode: SpeechGenerationMode, file: File) => {
-    const audio = { kind: "local" as const, fileName: file.name, url: URL.createObjectURL(file) };
     setDrafts((current) => ({ ...current, [mode]: { ...current[mode], audio } }));
   }, []);
 
@@ -93,5 +76,5 @@ export function useSpeechDrafts(): SpeechDraftController {
     });
   }, []);
 
-  return { drafts, updateDraft, saveGenerated, importAudio, syncRecords, removeRecord };
+  return { drafts, updateDraft, saveGenerated, syncRecords, removeRecord };
 }

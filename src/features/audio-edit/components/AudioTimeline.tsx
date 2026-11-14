@@ -40,12 +40,12 @@ function AudioTimeline({ editor, viewport, locked }: {
         <Button type="text" size="small" icon={<PlusOutlined />} aria-label="放大时间线" disabled={gesture.dragging || pixelsPerSecond >= 640} onClick={() => zoom(pixelsPerSecond * 1.25)} />
         <output className="edit-zoom-value" aria-label="当前缩放比例">{Math.round(pixelsPerSecond / 80 * 100)}%</output>
       </div>
-      <div className="edit-timeline-tools" role="group" aria-label="试听与保存">
+      <div className="edit-timeline-tools" role="group" aria-label="试听与导出音频">
         <Button className="edit-preview-button" icon={<PlayCircleOutlined />} loading={editor.rendering} disabled={!editor.desktop || locked || editor.invalid || editor.rendering || !editor.clips.length}
           onClick={() => { void editor.play(); }}>试听全部</Button>
         <Button type="primary" icon={<SaveOutlined />} loading={editor.saving}
           disabled={!editor.desktop || locked || editor.importing || editor.invalid || !editor.clips.length}
-          onClick={() => { void editor.save(); }}>保存</Button>
+          onClick={() => { void editor.save(); }}>导出音频</Button>
       </div>
     </div>
     <span id="edit-timeline-help" className="edit-visually-hidden">{timelineHelp}</span>

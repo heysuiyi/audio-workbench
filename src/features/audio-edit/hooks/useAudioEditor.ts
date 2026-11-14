@@ -5,6 +5,7 @@ import type { AudioRecord, AudioRecordKind } from "../../history/types";
 import type {
   AudioEditPort, AudioEditorController, AudioSource, ClipDraft, ClipField, EditClip,
   EditPreview, GestureKind, GestureUpdate, TimelineDocument, TimelineGesture,
+  ProjectSummary, MissingSource,
 } from "../types";
 import {
   beginTimelineGesture, commitSnapshot, commitTimelineGesture, copyTimelineClip, createHistory,
@@ -36,6 +37,136 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
   const saveLock = useRef(false);
   const savedCallback = useRef(onSaved);
   savedCallback.current = onSaved;
+  const projectId = useRef<string>(crypto.randomUUID());
+  const [projectName, setProjectNameState] = useState("未命名工程");
+  const projectNameRef = useRef(projectName);
+  const [projectStatus, setProjectStatus] = useState("工程尚未保存；打开工程可恢复上次自动保存");
+  const [projectBusy, setProjectBusy] = useState(false);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [missingSources, setMissingSources] = useState<MissingSource[]>([]);
+  const missingRef = useRef<MissingSource[]>([]);
+  const dirty = useRef(false);
+  const persistenceVersion = useRef(0);
+
+  function setProjectName(name: string) {
+    if (saveLock.current) return;
+    projectNameRef.current = name;
+    setProjectNameState(name);
+    markDirty();
+  }
+
+  function markDirty() {
+    dirty.current = true;
+    persistenceVersion.current += 1;
+    setProjectStatus("有改动，等待自动保存…");
+  }
+
+  async function refreshProjects() {
+    if (!port.available) return;
+    try {
+      const result = await port.listProjects();
+      if (mounted.current) setProjects(result);
+    } catch (error) {
+      if (mounted.current) setProjectStatus(`工程列表读取失败：${errorMessage(error)}`);
+    }
+  }
+
+  async function persistProject(autosave: boolean): Promise<boolean> {
+    if (!port.available || saveLock.current || importLock.current || gestureRef.current) return false;
+    if (missingRef.current.length || Object.values(currentErrors()).some(hasErrors) || !projectNameRef.current.trim()) {
+      setProjectStatus("工程尚未保存：请补齐素材、名称并修正片段参数");
+      return false;
+    }
+    const generation = lifetime.current;
+    const version = persistenceVersion.current;
+    saveLock.current = true;
+    setProjectBusy(true);
+    setProjectStatus(autosave ? "正在自动保存…" : "正在保存工程…");
+    try {
+      const saved = await port.saveProject({ id: projectId.current, name: projectNameRef.current,
+        document: historyRef.current.present.document, sources: sourcesRef.current, autosave });
+      if (!mounted.current || generation !== lifetime.current) return false;
+      if (version === persistenceVersion.current) dirty.current = false;
+      setProjectStatus(`${autosave ? "已自动保存，可恢复" : "工程已保存"} · ${new Date(saved.savedAt).toLocaleTimeString()}`);
+      setProjects((current) => [saved, ...current.filter((p) => p.id !== saved.id)]);
+      return true;
+    } catch (error) {
+      if (mounted.current && generation === lifetime.current) setProjectStatus(`工程保存失败：${errorMessage(error)}`);
+      return false;
+    } finally {
+      saveLock.current = false;
+      if (mounted.current && generation === lifetime.current) setProjectBusy(false);
+    }
+  }
+
+  async function switchProject(id?: string) {
+    if (!port.available || saveLock.current || importLock.current) return;
+    // Preserve the current work before switching. A failed save blocks navigation.
+    if (dirty.current && !await persistProject(true)) return;
+    const generation = lifetime.current;
+    saveLock.current = true;
+    setProjectBusy(true);
+    cancelGesture(); stopPreview();
+    try {
+      const loaded = id ? await port.openProject(id) : null;
+      if (!mounted.current || generation !== lifetime.current) {
+        loaded?.sources.forEach((source) => releaseSource(source.id));
+        return;
+      }
+      sourcesRef.current.forEach((source) => releaseSource(source.id));
+      sourcesRef.current = loaded?.sources ?? [];
+      setSources(sourcesRef.current);
+      const document = loaded?.document ?? createHistory("track-0").present.document;
+      const drafts = Object.fromEntries(document.clips.map((clip) => [clip.id, draftForClip(clip)]));
+      publish({ present: { document, selectedId: null, drafts }, past: [], future: [] });
+      // IDs used by subsequent edits must never collide with reopened IDs.
+      nextId.current = Math.max(0, ...[...document.clips, ...document.tracks]
+        .map((item) => Number(/(?:clip|track)-(\d+)$/.exec(item.id)?.[1] ?? 0)));
+      projectId.current = loaded?.id ?? crypto.randomUUID();
+      projectNameRef.current = loaded?.name ?? "未命名工程";
+      setProjectNameState(projectNameRef.current);
+      missingRef.current = loaded?.missing ?? [];
+      setMissingSources(missingRef.current);
+      dirty.current = false;
+      persistenceVersion.current += 1;
+      setImportErrors([]); setNotice(null);
+      setProjectStatus(!loaded ? "新工程尚未保存" : loaded.missing.length ? "素材丢失或校验失败，已暂停保存与导出"
+        : loaded.recovered ? "已恢复最近有效自动保存，可继续编辑" : "工程已打开");
+      if (loaded?.warnings.length) setNotice({ type: "error", message: loaded.warnings.join(" ") });
+    } catch (error) {
+      if (mounted.current && generation === lifetime.current) setProjectStatus(`工程打开失败，当前作品保留：${errorMessage(error)}`);
+    } finally {
+      saveLock.current = false;
+      if (mounted.current && generation === lifetime.current) setProjectBusy(false);
+    }
+  }
+
+  async function relinkSource(assetId: string) {
+    if (!port.available || saveLock.current || importLock.current) return;
+    const missing = missingRef.current.find((source) => source.assetId === assetId);
+    if (!missing) return;
+    const generation = lifetime.current;
+    saveLock.current = true; setProjectBusy(true);
+    try {
+      const source = await port.relinkSource(projectId.current, assetId);
+      if (!source) return;
+      if (!mounted.current || generation !== lifetime.current) { releaseSource(source.id); return; }
+      sourcesRef.current = [...sourcesRef.current, source];
+      setSources(sourcesRef.current);
+      const current = historyRef.current.present;
+      const document = { ...current.document, clips: current.document.clips.map((clip) =>
+        clip.sourceId === missing.sourceId ? { ...clip, sourceId: source.id } : clip) };
+      publish({ present: { ...current, document }, past: [], future: [] });
+      missingRef.current = missingRef.current.filter((item) => item.assetId !== assetId);
+      setMissingSources(missingRef.current);
+      markDirty();
+    } catch (error) {
+      if (mounted.current && generation === lifetime.current) setProjectStatus(`重新定位失败：${errorMessage(error)}`);
+    } finally {
+      saveLock.current = false;
+      if (mounted.current && generation === lifetime.current) setProjectBusy(false);
+    }
+  }
 
   function releaseSource(id: string) { void port.releaseSource(id).catch(() => {}); }
   function releasePreview(id: string) { void port.releasePreview(id).catch(() => {}); }
@@ -56,6 +187,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
   useEffect(() => {
     mounted.current = true;
     lifetime.current += 1;
+    void refreshProjects();
     return () => {
       mounted.current = false;
       lifetime.current += 1;
@@ -65,7 +197,24 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     };
   }, []);
 
+  // Periodic retry also covers an import/export that briefly held the session lock.
+  // Persist only committed valid timeline state; pointer previews are never snapshots.
+  useEffect(() => {
+    if (!port.available) return;
+    const timer = setInterval(() => { if (dirty.current) void persistProject(true); }, 1500);
+    return () => clearInterval(timer);
+  }, [port]);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (dirty.current || saveLock.current || importLock.current) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
   function publish(next: TimelineHistory) {
+    if (next.present.document !== historyRef.current.present.document) markDirty();
     historyRef.current = next;
     setHistory(next);
   }
@@ -93,6 +242,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     // Sources live for the entire editor session, independently of clips and undo history.
     sourcesRef.current = [...sourcesRef.current, ...added];
     setSources(sourcesRef.current);
+    markDirty();
   }
 
   async function importFiles() {
@@ -277,10 +427,13 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       const result = await port.save(renderClips(current.document));
       if (!mounted.current || generation !== lifetime.current) return;
       savedCallback.current(result.record);
+      const destination = await port.exportAudio(result.record.id);
+      if (!mounted.current || generation !== lifetime.current) return;
       setNotice({ type: result.clipped ? "error" : "success", message: result.clipped
-        ? "已保存到编辑历史，但成品发生削波；可降低片段音量后重新保存。" : "已保存到编辑历史。" });
+        ? "音频已生成，但发生削波；请降低音量后重新导出。"
+        : destination ? "音频已导出；可编辑工程请单独保存。" : "已取消导出，音频保留在编辑历史；可编辑工程请单独保存。" });
     } catch (error) {
-      if (mounted.current && generation === lifetime.current) setNotice({ type: "error", message: `保存失败：${errorMessage(error)}` });
+      if (mounted.current && generation === lifetime.current) setNotice({ type: "error", message: `音频导出失败：${errorMessage(error)}` });
     } finally {
       saveLock.current = false;
       if (mounted.current && generation === lifetime.current) setSaving(false);
@@ -289,7 +442,10 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
 
   const { document, selectedId, drafts } = history.present;
   const errors = currentErrors(history.present);
-  return { ...document, desktop: port.available, sources, selectedId, selectClip, importing, saving,
+  return { ...document, desktop: port.available, sources, selectedId, selectClip, importing, saving: saving || projectBusy,
+    projectName, setProjectName, projectStatus, projectBusy, projects, missingSources, refreshProjects,
+    newProject: () => switchProject(), openProject: (id) => switchProject(id),
+    saveProject: async () => { await persistProject(false); }, relinkSource,
     rendering, previewUrl, notice, importErrors, audioRef, drafts, errors,
     invalid: Object.values(errors).some(hasErrors), gesture, canUndo: history.past.length > 0,
     canRedo: history.future.length > 0, importFiles, importHistory, changeField, removeClip, copyClip,

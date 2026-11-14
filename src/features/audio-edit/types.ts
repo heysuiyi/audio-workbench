@@ -48,6 +48,15 @@ export interface EditPreview { previewId: string; path: string; clipped: boolean
 export type AudioImportError = { name: string } & AppErrorPayload;
 export interface AudioImportResult { sources: AudioSource[]; errors: AudioImportError[] }
 export interface SavedAudioEdit { record: AudioRecord; clipped: boolean }
+export interface ProjectSummary { id: string; name: string; savedAt: number }
+export interface MissingSource { sourceId: string; assetId: string; name: string }
+export interface OpenProject {
+  id: string; name: string; document: TimelineDocument; sources: AudioSource[];
+  missing: MissingSource[]; recovered: boolean; warnings: string[];
+}
+export interface SaveProject {
+  id: string; name: string; document: TimelineDocument; sources: AudioSource[]; autosave: boolean;
+}
 
 /** Native operations are supplied by the composition root, never imported by editor rules. */
 export interface AudioEditPort {
@@ -59,10 +68,26 @@ export interface AudioEditPort {
   releasePreview: (previewId: string) => Promise<void>;
   save: (clips: EditClip[]) => Promise<SavedAudioEdit>;
   fileUrl: (path: string) => string;
+  listProjects: () => Promise<ProjectSummary[]>;
+  saveProject: (request: SaveProject) => Promise<ProjectSummary>;
+  openProject: (id: string) => Promise<OpenProject>;
+  relinkSource: (id: string, assetId: string) => Promise<AudioSource | null>;
+  exportAudio: (id: string) => Promise<string | null>;
 }
 
 /** View-facing contract: no React hook or native implementation dependency. */
 export interface AudioEditorController extends TimelineDocument {
+  projectName: string;
+  setProjectName: (name: string) => void;
+  projectStatus: string;
+  projectBusy: boolean;
+  projects: ProjectSummary[];
+  missingSources: MissingSource[];
+  refreshProjects: () => Promise<void>;
+  newProject: () => Promise<void>;
+  openProject: (id: string) => Promise<void>;
+  saveProject: () => Promise<void>;
+  relinkSource: (assetId: string) => Promise<void>;
   desktop: boolean;
   sources: AudioSource[];
   selectedId: string | null;

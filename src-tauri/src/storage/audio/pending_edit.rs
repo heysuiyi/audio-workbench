@@ -91,6 +91,8 @@ impl PendingEditFile {
         file.sync_all().map_err(|error| AppError::with_source(ErrorCode::FileWrite, WRITE_ERROR, error))?;
         drop(file);
 
+        super::wav_validation::validate_path(&self.part_path)?;
+
         fs::hard_link(&self.part_path, &self.final_path).map_err(|error| {
             AppError::with_source(ErrorCode::FileWrite, "无法提交音频文件，请确认音频目录所在文件系统支持硬链接并检查目录权限", error)
         })?;

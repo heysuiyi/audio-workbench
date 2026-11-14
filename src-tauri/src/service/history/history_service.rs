@@ -173,9 +173,12 @@ impl HistoryService {
     /// Resolve a history source for native consumers without accepting caller paths.
     pub fn audio_path(&self, kind: AudioKind, id: &str) -> AppResult<PathBuf> {
         let connection = self.connect()?;
-        let (_, path) = self.find_record(&connection, kind, id)?;
+        let (record, path) = self.find_record(&connection, kind, id)?;
         if !self.storage.audio_file_exists(&path, true)? {
             return Err(AppError::new(ErrorCode::AudioNotFound, "音频文件不存在或不可用，请刷新状态"));
+        }
+        if !record.file_exists {
+            return Err(AppError::new(ErrorCode::InvalidAudio, "音频文件已损坏或不完整，请重新生成或导入"));
         }
         Ok(path)
     }
@@ -325,7 +328,7 @@ mod title_tests {
         assert_eq!(super::super::sentences::split_sentences(&text), vec![text]);
         let directory = tempfile::tempdir().unwrap();
         let history = test_history(directory.path().to_owned()).unwrap();
-        let saved = history.save(b"wav", "第一句。第二句！", "voice", "").unwrap();
+        let saved = history.save(&crate::storage::audio::wav_validation::test_wav(), "第一句。第二句！", "voice", "").unwrap();
         let mut pending = history.begin_stream("第一句。第二句！", "voice", "").unwrap();
         pending.append(&[0, 0, 0, 0]).unwrap();
         assert_eq!(pending.finish().unwrap().title, saved.title);

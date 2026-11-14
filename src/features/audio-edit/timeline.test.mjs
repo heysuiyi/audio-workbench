@@ -36,6 +36,25 @@ test("cross-track overlap is legal", () => {
   assert.equal(hasErrors(clipErrors(b, source, makeDocument(a, b))), false);
 });
 
+test("fade durations validate exact frames, clamp with trim, and copy intact", () => {
+  const original = makeClip("a", 0, "a", { fadeInFrames: 12000, fadeOutFrames: 24000 });
+  const document = makeDocument(original);
+  for (const fadeInFrames of [-1, 0.5, NaN, 48001]) {
+    assert.equal(clipErrors({ ...original, fadeInFrames }, source, document).fade, true);
+  }
+  assert.equal(clipErrors(makeClip("legacy"), source, makeDocument()).fade, false);
+  const bad = evaluateDraft(original, { ...draftForClip(original), fadeIn: "00:01.001" }, source, document);
+  assert.equal(bad.errors.fade, true);
+  const session = begin(document, "trim-end", "a");
+  const trimmed = updateTimelineGesture(session, { deltaFrames: -47000, disableSnap: true });
+  assert.equal(trimmed.valid, true);
+  assert.equal(trimmed.candidate.fadeInFrames, 1000);
+  assert.equal(trimmed.candidate.fadeOutFrames, 1000);
+  const copied = copyTimelineClip(document, source, "a", "copy", "fresh");
+  assert.equal(copied.clips[1].fadeInFrames, 12000);
+  assert.equal(copied.clips[1].fadeOutFrames, 24000);
+});
+
 test("integer frames, source bounds, gain and RIFF bounds are enforced", () => {
   for (const extra of [
     { startFrame: 0.5 }, { endFrame: source.frames + 1 }, { endFrame: 0 },

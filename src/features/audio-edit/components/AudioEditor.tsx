@@ -69,6 +69,7 @@ function AudioEditor({ editor, speechRecords, editRecords, onPlay }: Props) {
     {editor.rendering && <div className="edit-rendering-status" role="status"><Spin size="small" /> 正在渲染试听…</div>}
     {previewUrl && <div className="edit-preview">
       <audio key={previewUrl} ref={editor.audioRef} controls autoPlay src={previewUrl} aria-label="编辑试听"
+        onTimeUpdate={editor.syncPlayback} onSeeked={editor.syncPlayback} onEnded={editor.syncPlayback}
         onPlay={() => { setPlaybackError(null); onPlay(); }} onError={() => setPlaybackError({ url: previewUrl, message: "无法播放试听音频，请重新试听。" })} />
       {playbackError?.url === previewUrl && <p role="alert" className="edit-field-error">{playbackError.message}</p>}
     </div>}

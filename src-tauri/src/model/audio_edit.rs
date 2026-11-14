@@ -34,6 +34,25 @@ pub(crate) struct EditClip {
     pub end_frame: u64,
     pub offset_frame: u64,
     pub gain: f64,
+    #[serde(default)]
+    pub fade_in_frames: u64,
+    #[serde(default)]
+    pub fade_out_frames: u64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PreviewRange {
+    pub start_frame: u64,
+    pub end_frame: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AudioAnalysis {
+    pub peak: f64,
+    pub clipped_samples: u64,
+    pub frames: u64,
 }
 
 #[derive(Debug, Serialize)]

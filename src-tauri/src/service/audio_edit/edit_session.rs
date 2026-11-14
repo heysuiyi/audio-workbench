@@ -241,6 +241,8 @@ impl EditSession {
                 end_frame: clip.end_frame,
                 offset_frame: clip.offset_frame,
                 gain: clip.gain as f32,
+                fade_in_frames: clip.fade_in_frames,
+                fade_out_frames: clip.fade_out_frames,
             });
             caches.push(cache);
         }

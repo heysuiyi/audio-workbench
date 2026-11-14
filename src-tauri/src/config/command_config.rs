@@ -20,6 +20,7 @@ pub(super) fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<t
         audio_edit_controller::import_history_audio,
         audio_edit_controller::release_edit_source,
         audio_edit_controller::render_edit_preview,
+        audio_edit_controller::analyze_audio_edit,
         audio_edit_controller::release_edit_preview,
         audio_edit_controller::save_audio_edit,
         audio_edit_controller::list_edit_projects,

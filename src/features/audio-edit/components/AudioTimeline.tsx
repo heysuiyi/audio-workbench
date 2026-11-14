@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { MinusOutlined, PlayCircleOutlined, PlusOutlined, QuestionCircleOutlined, RedoOutlined, SaveOutlined, UndoOutlined } from "@ant-design/icons";
-import { Button, Tooltip } from "antd";
+import { Button, Input, Tooltip } from "antd";
 import type { AudioEditorController } from "../types";
-import { formatFrames } from "../timeline";
+import { formatFrames, parseFrameTime } from "../timeline";
+import { SAMPLE_RATE } from "../types";
 import { TIMELINE_GAP_HEIGHT, TIMELINE_RULER_HEIGHT, TIMELINE_TRACK_HEIGHT } from "../hooks/useTimelineGesture";
 import type { TimelineViewport } from "../hooks/useTimelineViewport";
 import TimelineClipView from "./TimelineClip";
@@ -15,8 +16,14 @@ function AudioTimeline({ editor, viewport, locked }: {
   locked: boolean;
 }) {
   const [clipMenuId, setClipMenuId] = useState<string | null>(null);
+  const [rangeStart, setRangeStart] = useState("00:00.000");
+  const [rangeEnd, setRangeEnd] = useState("");
   const { gesture, pixelsPerSecond, viewportWidth, latestEnd, scale, candidate, width, tracks, rowHeight, timelineHeight, scrollLeft, ticks, zoom, onScroll } = viewport;
   const clipProps = { editor, gesture, scale, locked, clipMenuId, setClipMenuId };
+  const start = parseFrameTime(rangeStart);
+  const end = rangeEnd.trim() ? parseFrameTime(rangeEnd) : latestEnd;
+  const rangeValid = start !== null && end !== null && start < end && end <= latestEnd;
+  const unavailable = !editor.desktop || locked || editor.invalid || editor.rendering || !editor.clips.length;
 
   return <section className="edit-timeline-section" aria-labelledby="edit-timeline-title">
     <div className="edit-timeline-toolbar" role="toolbar" aria-label="音频编辑工具栏">
@@ -43,16 +50,47 @@ function AudioTimeline({ editor, viewport, locked }: {
       <div className="edit-timeline-tools" role="group" aria-label="试听与导出音频">
         <Button className="edit-preview-button" icon={<PlayCircleOutlined />} loading={editor.rendering} disabled={!editor.desktop || locked || editor.invalid || editor.rendering || !editor.clips.length}
           onClick={() => { void editor.play(); }}>试听全部</Button>
+        <Button disabled={unavailable || editor.playhead >= latestEnd}
+          onClick={() => { void editor.playRange(editor.playhead, latestEnd); }}>从播放头试听</Button>
+        <Button loading={editor.checking} disabled={unavailable || editor.checking}
+          onClick={() => { void editor.checkAudio(); }}>检查峰值</Button>
         <Button type="primary" icon={<SaveOutlined />} loading={editor.saving}
           disabled={!editor.desktop || locked || editor.importing || editor.invalid || !editor.clips.length}
           onClick={() => { void editor.save(); }}>导出音频</Button>
       </div>
     </div>
+    <div className="edit-range-toolbar" role="group" aria-label="局部试听范围">
+      <output aria-label="播放头位置">{formatFrames(editor.playhead)}</output>
+      <Button size="small" disabled={unavailable} onClick={() => setRangeStart(formatFrames(editor.playhead))}>设为起点</Button>
+      <Input aria-label="局部试听起点" value={rangeStart} disabled={locked} placeholder="mm:ss.SSS"
+        status={start === null ? "error" : undefined} onChange={(event) => setRangeStart(event.target.value)} />
+      <span>至</span>
+      <Input aria-label="局部试听终点" value={rangeEnd} disabled={locked} placeholder={formatFrames(latestEnd)}
+        status={rangeEnd.trim() && (end === null || (start !== null && end <= start) || end > latestEnd) ? "error" : undefined} onChange={(event) => setRangeEnd(event.target.value)} />
+      <Button size="small" disabled={unavailable} onClick={() => setRangeEnd(formatFrames(editor.playhead))}>设为终点</Button>
+      <Button disabled={unavailable || !rangeValid} onClick={() => { if (start !== null && end !== null) void editor.playRange(start, end); }}>试听选区</Button>
+      {editor.previewUrl && <Button onClick={editor.stopPreview}>停止试听</Button>}
+    </div>
+    {editor.analysis && <p role="status" className={editor.analysis.clippedSamples ? "edit-field-error" : "edit-quality-result"}>
+      峰值 {editor.analysis.peak === 0 ? "−∞" : (20 * Math.log10(editor.analysis.peak)).toFixed(2)} dBFS · {editor.analysis.clippedSamples
+        ? `${editor.analysis.clippedSamples} 个声道采样超出范围，请降低音量后重新检查`
+        : "未发现采样峰值削波；导出时会重新检查"}
+    </p>}
     <span id="edit-timeline-help" className="edit-visually-hidden">{timelineHelp}</span>
     <div className="edit-timeline-scroll" ref={gesture.scrollRef} aria-label="可滚动音频时间线" aria-describedby="edit-timeline-help" tabIndex={0}
       onScroll={onScroll}>
       <div className="edit-timeline" style={{ width, height: timelineHeight }}>
-        <div className="edit-timeline-ruler" aria-hidden="true">{ticks.map((tick) => <span key={tick} style={{ left: tick * scale }}>{formatFrames(Math.round(tick))}</span>)}</div>
+        <div className="edit-timeline-ruler" role="slider" tabIndex={0} aria-label="播放头定位"
+          aria-valuemin={0} aria-valuemax={latestEnd} aria-valuenow={editor.playhead} aria-valuetext={formatFrames(editor.playhead)}
+          aria-disabled={locked || !editor.desktop}
+          onClick={(event) => { if (!locked && editor.desktop) editor.seek(Math.round((event.clientX - event.currentTarget.getBoundingClientRect().left) / scale)); }}
+          onKeyDown={(event) => {
+            if (locked || !editor.desktop) return;
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            editor.seek(event.key === "Home" ? 0 : event.key === "End" ? latestEnd :
+              Math.max(0, editor.playhead + (event.key === "ArrowLeft" ? -1 : 1) * SAMPLE_RATE * (event.shiftKey ? 1 : 0.01)));
+          }}>{ticks.map((tick) => <span key={tick} style={{ left: tick * scale }}>{formatFrames(Math.round(tick))}</span>)}</div>
         {tracks.map((track, index) => {
           const prospective = !editor.tracks.some((committed) => committed.id === track.id);
           return <div key={track.id} className={`edit-timeline-row${prospective ? " is-prospective" : ""}`} style={{ top: TIMELINE_RULER_HEIGHT + index * rowHeight, height: rowHeight }}>
@@ -72,6 +110,7 @@ function AudioTimeline({ editor, viewport, locked }: {
             <span>将素材拖到这里，创建第一条轨道</span>
           </div>}
         {gesture.overTimeline && editor.gesture?.snapFrame != null && <div className="edit-snap-line" aria-hidden="true" style={{ left: editor.gesture.snapFrame * scale }} />}
+        <div className="edit-playhead" aria-hidden="true" style={{ left: editor.playhead * scale }} />
       </div>
     </div>
     <div className={`edit-gesture-status${editor.gesture && (!editor.gesture.valid || !gesture.overTimeline) ? " is-invalid" : ""}`} role="status" aria-live="polite">

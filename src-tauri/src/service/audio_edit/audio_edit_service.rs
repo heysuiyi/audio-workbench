@@ -7,7 +7,8 @@ use crate::model::audio_record::AudioKind;
 use crate::service::history::history_service::HistoryService;
 
 use super::edit_session::EditSession;
-use super::renderer::render_audio_into;
+use super::renderer::{render_audio_into, render_audio_range_into, analyze_audio};
+use crate::model::audio_edit::{AudioAnalysis, PreviewRange};
 use super::project::{ProjectStore, SaveProject, ProjectSummary, OpenProject};
 
 const TASK_ERROR: &str = "音频导入任务异常结束";
@@ -88,11 +89,21 @@ impl AudioEditService {
     }
 
     pub(crate) async fn render_preview(&self, clips: Vec<EditClip>) -> AppResult<PreviewResult> {
+        self.render_preview_range(clips, None).await
+    }
+
+    pub(crate) async fn analyze(&self, clips: Vec<EditClip>) -> AppResult<AudioAnalysis> {
+        let prepared = self.inner.session.prepare_render(&clips)?;
+        tokio::task::spawn_blocking(move || analyze_audio(prepared.clips())).await
+            .map_err(|error| AppError::with_source(ErrorCode::TaskFailed, "音频检查任务异常结束", error))?
+    }
+
+    pub(crate) async fn render_preview_range(&self, clips: Vec<EditClip>, range: Option<PreviewRange>) -> AppResult<PreviewResult> {
         let prepared = self.inner.session.prepare_render(&clips)?;
         let service = self.clone();
         let pending = tokio::task::spawn_blocking(move || {
             let (preview, file) = prepared.create_preview()?;
-            let clipped = render_audio_into(prepared.clips(), file)?;
+            let clipped = render_audio_range_into(prepared.clips(), file, range)?;
             let result = service.inner.session.register_preview(preview, clipped)?;
             Ok::<_, AppError>(PendingPreviewResult { service, result: Some(result) })
         }).await.map_err(|error| AppError::with_source(ErrorCode::TaskFailed, "音频试听任务异常结束", error))??;

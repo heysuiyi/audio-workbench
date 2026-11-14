@@ -450,7 +450,7 @@ mod edit_tests {
         drop(pending.take_file());
         let read_only = File::open(&part).expect("read-only output");
         let clip = RenderClip { path: cache.clone(), source_frames: 1, start_frame: 0,
-            end_frame: 1, offset_frame: 0, gain: 1.0 };
+            end_frame: 1, offset_frame: 0, gain: 1.0, fade_in_frames: 0, fade_out_frames: 0 };
         assert!(render_audio_into(&[clip], read_only).is_err());
         drop(pending);
         assert!(!part.exists() && !final_path.exists());

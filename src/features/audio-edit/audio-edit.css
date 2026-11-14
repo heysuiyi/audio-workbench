@@ -156,3 +156,21 @@
 .edit-project-toolbar { padding: 16px; border: 1px solid var(--border-color, #8885); border-radius: 12px; }
 .edit-project-toolbar p { margin: 10px 0 4px; }
 .edit-project-toolbar small { opacity: .75; }
+
+.edit-range-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
+.edit-range-toolbar .ant-input { width: 120px; font-variant-numeric: tabular-nums; }
+.edit-range-toolbar output { min-width: 90px; font-variant-numeric: tabular-nums; }
+.edit-timeline-ruler[role="slider"] { cursor: crosshair; }
+.edit-timeline-ruler[role="slider"]:focus-visible { outline: 2px solid var(--ant-color-primary, #1677ff); outline-offset: -2px; }
+.edit-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #e5484d; pointer-events: none; z-index: 8; }
+.edit-playhead::before { content: ""; position: absolute; left: -4px; top: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 8px solid #e5484d; }
+.edit-quality-result { margin: 6px 0; }
+.edit-timeline-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+.edit-timeline-tools { grid-column: 1 / -1; }
+.edit-range-toolbar, .edit-quality-result { flex-shrink: 0; }
+@media (min-width: 1101px) and (min-height: 650px) {
+  .main-content:has(> .edit-workspace) { overflow: auto; }
+  .edit-workspace { flex: 0 0 auto; }
+  .edit-timeline-section { flex: 0 0 auto; min-height: 320px; }
+  .edit-timeline-scroll { flex: 0 0 auto; min-height: 140px; max-height: 45dvh; }
+}

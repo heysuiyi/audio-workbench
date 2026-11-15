@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
-import { AudioOutlined, PlusOutlined } from "@ant-design/icons";
-import { Button, Select } from "antd";
+import { AudioOutlined, PlusOutlined, CaretRightOutlined, StopOutlined } from "@ant-design/icons";
+import { Button, Select, Tooltip } from "antd";
 import type { AudioRecord, AudioRecordKind } from "../../history/types";
 import type { AudioEditorController, AudioSource } from "../types";
 import { formatFrames } from "../timeline";
@@ -28,7 +28,7 @@ function AudioLibrary({ editor, speechRecords, editRecords, gesture, locked }: P
   ];
 
   return <section className="edit-library" aria-labelledby="edit-library-title">
-    <div className="edit-library-heading"><h3 id="edit-library-title">音频素材</h3><span>{editor.sources.length ? `${editor.sources.length} 个素材 · 拖入时间线开始编排` : "从一段声音开始"}</span></div>
+    <div className="edit-library-heading"><h3 id="edit-library-title">音频素材 ({editor.sources.length})</h3></div>
     <div className="edit-imports">
       <Button icon={<PlusOutlined />} disabled={!editor.desktop || locked || editor.importing} loading={editor.importing} onClick={() => { void editor.importFiles(); }}>导入音频</Button>
       <Select aria-label="从历史导入音频" placeholder="从历史导入" variant="filled" value={null}
@@ -55,7 +55,13 @@ function AudioLibrary({ editor, speechRecords, editRecords, gesture, locked }: P
           editor.commitGesture();
         }}>
         <SourceContents source={source} />
-      </button></li>)}
+      </button>
+      <Tooltip title={editor.previewSourceId === source.id ? "停止素材试听" : "试听素材"}>
+        <Button type="text" size="small" className="edit-source-preview" aria-label={`${editor.previewSourceId === source.id ? "停止试听" : "试听素材"}：${source.name}`}
+          icon={editor.previewSourceId === source.id ? <StopOutlined /> : <CaretRightOutlined />}
+          disabled={!editor.desktop || locked || editor.rendering}
+          onClick={() => { if (editor.previewSourceId === source.id) editor.stopPreview(); else void editor.playSource(source.id); }} />
+      </Tooltip></li>)}
     </ul>}
   </section>;
 }

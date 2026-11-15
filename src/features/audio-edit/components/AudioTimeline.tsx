@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { MinusOutlined, PlayCircleOutlined, PlusOutlined, QuestionCircleOutlined, RedoOutlined, SaveOutlined, UndoOutlined } from "@ant-design/icons";
+import { MinusOutlined, CaretRightOutlined, PauseOutlined, StepBackwardOutlined, PlusOutlined, QuestionCircleOutlined, RedoOutlined, UndoOutlined } from "@ant-design/icons";
 import { Button, Tooltip } from "antd";
 import type { AudioEditorController } from "../types";
+import { SAMPLE_RATE } from "../types";
 import { formatFrames } from "../timeline";
 import { TIMELINE_GAP_HEIGHT, TIMELINE_RULER_HEIGHT, TIMELINE_TRACK_HEIGHT } from "../hooks/useTimelineGesture";
 import type { TimelineViewport } from "../hooks/useTimelineViewport";
@@ -32,6 +33,15 @@ function AudioTimeline({ editor, viewport, locked }: {
           disabled={locked || !editor.canRedo} onClick={editor.redo} /></Tooltip>
       </div>
       </div>
+      <div className="edit-transport" role="group" aria-label="工程播放">
+        <Tooltip title="回到开头"><Button type="text" size="small" icon={<StepBackwardOutlined />} aria-label="回到开头"
+          disabled={!editor.desktop || locked} onClick={() => editor.seek(0)} /></Tooltip>
+        <Tooltip title={editor.playing ? "暂停工程" : "播放工程"}><Button type="text" size="small"
+          icon={editor.playing ? <PauseOutlined /> : <CaretRightOutlined />} aria-label={editor.playing ? "暂停工程" : "播放工程"}
+          loading={editor.rendering} disabled={!editor.desktop || locked || editor.invalid || editor.rendering || !editor.clips.length}
+          onClick={() => { void editor.togglePlayback(); }} /></Tooltip>
+        <output aria-label="工程播放位置">{formatFrames(editor.playhead)} / {formatFrames(latestEnd)}</output>
+      </div>
       <div className="edit-tool-group edit-tool-zoom" role="group" aria-label="时间线视图">
         <span className="edit-tool-label">缩放</span>
         <Button type="text" size="small" icon={<MinusOutlined />} aria-label="缩小时间线" disabled={gesture.dragging || pixelsPerSecond <= 8} onClick={() => zoom(pixelsPerSecond / 1.25)} />
@@ -40,19 +50,21 @@ function AudioTimeline({ editor, viewport, locked }: {
         <Button type="text" size="small" icon={<PlusOutlined />} aria-label="放大时间线" disabled={gesture.dragging || pixelsPerSecond >= 640} onClick={() => zoom(pixelsPerSecond * 1.25)} />
         <output className="edit-zoom-value" aria-label="当前缩放比例">{Math.round(pixelsPerSecond / 80 * 100)}%</output>
       </div>
-      <div className="edit-timeline-tools" role="group" aria-label="试听与导出音频">
-        <Button className="edit-preview-button" icon={<PlayCircleOutlined />} loading={editor.rendering} disabled={!editor.desktop || locked || editor.invalid || editor.rendering || !editor.clips.length}
-          onClick={() => { void editor.play(); }}>试听全部</Button>
-        <Button type="primary" icon={<SaveOutlined />} loading={editor.saving}
-          disabled={!editor.desktop || locked || editor.importing || editor.invalid || !editor.clips.length}
-          onClick={() => { void editor.save(); }}>导出音频</Button>
-      </div>
     </div>
     <span id="edit-timeline-help" className="edit-visually-hidden">{timelineHelp}</span>
     <div className="edit-timeline-scroll" ref={gesture.scrollRef} aria-label="可滚动音频时间线" aria-describedby="edit-timeline-help" tabIndex={0}
       onScroll={onScroll}>
       <div className="edit-timeline" style={{ width, height: timelineHeight }}>
-        <div className="edit-timeline-ruler" aria-hidden="true">{ticks.map((tick) => <span key={tick} style={{ left: tick * scale }}>{formatFrames(Math.round(tick))}</span>)}</div>
+        <div className="edit-timeline-ruler" role="slider" tabIndex={0} aria-label="播放头定位"
+          aria-valuemin={0} aria-valuemax={latestEnd} aria-valuenow={editor.playhead} aria-valuetext={formatFrames(editor.playhead)}
+          aria-disabled={locked || !editor.desktop}
+          onClick={(event) => { if (!locked && editor.desktop) editor.seek(Math.round((event.clientX - event.currentTarget.getBoundingClientRect().left) / scale)); }}
+          onKeyDown={(event) => {
+            if (locked || !editor.desktop || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            editor.seek(event.key === "Home" ? 0 : event.key === "End" ? latestEnd :
+              editor.playhead + (event.key === "ArrowLeft" ? -1 : 1) * SAMPLE_RATE * (event.shiftKey ? 1 : 0.01));
+          }}>{ticks.map((tick) => <span key={tick} style={{ left: tick * scale }}>{formatFrames(Math.round(tick))}</span>)}</div>
         {tracks.map((track, index) => {
           const prospective = !editor.tracks.some((committed) => committed.id === track.id);
           return <div key={track.id} className={`edit-timeline-row${prospective ? " is-prospective" : ""}`} style={{ top: TIMELINE_RULER_HEIGHT + index * rowHeight, height: rowHeight }}>
@@ -72,6 +84,7 @@ function AudioTimeline({ editor, viewport, locked }: {
             <span>将素材拖到这里，创建第一条轨道</span>
           </div>}
         {gesture.overTimeline && editor.gesture?.snapFrame != null && <div className="edit-snap-line" aria-hidden="true" style={{ left: editor.gesture.snapFrame * scale }} />}
+        <div className="edit-playhead" aria-hidden="true" style={{ left: editor.playhead * scale }} />
       </div>
     </div>
     <div className={`edit-gesture-status${editor.gesture && (!editor.gesture.valid || !gesture.overTimeline) ? " is-invalid" : ""}`} role="status" aria-live="polite">

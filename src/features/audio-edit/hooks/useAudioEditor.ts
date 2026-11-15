@@ -28,6 +28,11 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
   const [notice, setNotice] = useState<Notice | null>(null);
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playhead, setPlayhead] = useState(0);
+  const playheadRef = useRef(0);
+  const [playing, setPlaying] = useState(false);
+  const projectPreview = useRef(false);
+  const [previewSourceId, setPreviewSourceId] = useState<string | null>(null);
   const previewRef = useRef<EditPreview | null>(null);
   const mounted = useRef(false);
   const lifetime = useRef(0);
@@ -123,6 +128,8 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       nextId.current = Math.max(0, ...[...document.clips, ...document.tracks]
         .map((item) => Number(/(?:clip|track)-(\d+)$/.exec(item.id)?.[1] ?? 0)));
       projectId.current = loaded?.id ?? crypto.randomUUID();
+      playheadRef.current = 0;
+      setPlayhead(0);
       projectNameRef.current = loaded?.name ?? "未命名工程";
       setProjectNameState(projectNameRef.current);
       missingRef.current = loaded?.missing ?? [];
@@ -181,7 +188,52 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     }
     if (previewRef.current) releasePreview(previewRef.current.previewId);
     previewRef.current = null;
-    if (mounted.current) { setPreviewUrl(null); setRendering(false); }
+    projectPreview.current = false;
+    if (mounted.current) { setPreviewUrl(null); setRendering(false); setPlaying(false); setPreviewSourceId(null); }
+  }
+
+  function durationFrames() {
+    return historyRef.current.present.document.clips.reduce((end, clip) =>
+      Math.max(end, clip.offsetFrame + clip.endFrame - clip.startFrame), 0);
+  }
+
+  function seek(frame: number) {
+    if (!Number.isFinite(frame) || !port.available || saveLock.current) return;
+    const next = Math.max(0, Math.min(durationFrames(), Math.round(frame)));
+    playheadRef.current = next;
+    setPlayhead(next);
+    const audio = audioRef.current;
+    if (projectPreview.current && audio && audio.readyState >= 1) audio.currentTime = next / 48000;
+    else if (previewRef.current && !projectPreview.current) stopPreview();
+  }
+
+  function initializePlayback() {
+    if (projectPreview.current && audioRef.current) audioRef.current.currentTime = playheadRef.current / 48000;
+  }
+
+  function syncPlayback() {
+    const audio = audioRef.current;
+    if (!audio || !previewRef.current) { setPlaying(false); return; }
+    setPlaying(projectPreview.current && !audio.paused && !audio.ended);
+    if (audio.ended) setPreviewSourceId(null);
+    if (projectPreview.current && Number.isFinite(audio.currentTime)) {
+      const next = Math.max(0, Math.min(durationFrames(), Math.round(audio.currentTime * 48000)));
+      playheadRef.current = next;
+      setPlayhead(next);
+    }
+  }
+
+  async function togglePlayback() {
+    const audio = audioRef.current;
+    if (audio && previewRef.current && projectPreview.current) {
+      if (!audio.paused) { audio.pause(); syncPlayback(); return; }
+      if (playheadRef.current >= durationFrames()) seek(0);
+      try { await audio.play(); syncPlayback(); }
+      catch (error) { setNotice({ type: "error", message: `播放失败：${errorMessage(error)}` }); }
+      return;
+    }
+    if (playheadRef.current >= durationFrames()) seek(0);
+    await play();
   }
 
   useEffect(() => {
@@ -216,6 +268,8 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
   function publish(next: TimelineHistory) {
     if (next.present.document !== historyRef.current.present.document) markDirty();
     historyRef.current = next;
+    const end = durationFrames();
+    if (playheadRef.current > end) { playheadRef.current = end; setPlayhead(end); }
     setHistory(next);
   }
 
@@ -386,15 +440,18 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       .sort((a, b) => a.offsetFrame - b.offsetFrame);
   }
 
-  async function play(id?: string) {
+  async function play(id?: string, sourceId?: string) {
     const current = historyRef.current.present;
-    if (!port.available || saveLock.current || !current.document.clips.length
-      || Object.values(currentErrors()).some(hasErrors)) return;
+    if (!port.available || saveLock.current || (!sourceId && (!current.document.clips.length
+      || Object.values(currentErrors()).some(hasErrors)))) return;
     stopPreview(); setNotice(null);
     const request = revision.current;
     const generation = lifetime.current;
     const all = renderClips(current.document);
-    const selected = id ? all.filter((clip) => clip.id === id).map((clip) => ({ ...clip, offsetFrame: 0 })) : all;
+    const source = sourcesRef.current.find((item) => item.id === sourceId);
+    const selected = sourceId ? source ? [{ id: "source-preview", sourceId: source.id, startFrame: 0,
+      endFrame: source.frames, offsetFrame: 0, gain: 1 }] : []
+      : id ? all.filter((clip) => clip.id === id).map((clip) => ({ ...clip, offsetFrame: 0 })) : all;
     if (!selected.length) return;
     setRendering(true);
     try {
@@ -406,6 +463,8 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       let url: string;
       try { url = port.fileUrl(result.path); } catch (error) { releasePreview(result.previewId); throw error; }
       previewRef.current = result;
+      projectPreview.current = !id && !sourceId;
+      setPreviewSourceId(sourceId ?? null);
       setPreviewUrl(url);
       if (result.clipped) setNotice({ type: "error", message: "试听发生削波，请降低片段音量后重新试听或保存。" });
     } catch (error) {
@@ -447,6 +506,8 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     newProject: () => switchProject(), openProject: (id) => switchProject(id),
     saveProject: async () => { await persistProject(false); }, relinkSource,
     rendering, previewUrl, notice, importErrors, audioRef, drafts, errors,
+    playhead, playing, seek, syncPlayback, initializePlayback, togglePlayback,
+    previewSourceId, playSource: (id) => play(undefined, id),
     invalid: Object.values(errors).some(hasErrors), gesture, canUndo: history.past.length > 0,
     canRedo: history.future.length > 0, importFiles, importHistory, changeField, removeClip, copyClip,
     beginGesture, updateGesture, commitGesture, cancelGesture, undo, redo, play, save, stopPreview };

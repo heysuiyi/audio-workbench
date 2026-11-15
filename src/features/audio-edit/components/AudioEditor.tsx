@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Input, Select, Space, Spin } from "antd";
-import { SlidersOutlined } from "@ant-design/icons";
+import { Alert, Button, Input, Select, Space, Spin, Tooltip } from "antd";
+import { SaveOutlined } from "@ant-design/icons";
 import type { AudioRecord } from "../../history/types";
 import type { AudioEditorController } from "../types";
 import { useTimelineViewport } from "../hooks/useTimelineViewport";
@@ -26,14 +26,22 @@ function AudioEditor({ editor, speechRecords, editRecords, onPlay }: Props) {
   useEffect(() => {
     if (!previewUrl || !editor.audioRef.current) return;
     void editor.audioRef.current.play().catch(() => {
-      setPlaybackError({ url: previewUrl, message: "请点击播放器的播放按钮开始试听。" });
+      setPlaybackError({ url: previewUrl, message: "播放未开始，请重试时间线播放按钮或素材试听。" });
     });
   }, [previewUrl, editor.audioRef]);
+
+  useEffect(() => {
+    if (!editor.playing) return;
+    let frame: number;
+    const update = () => { editor.syncPlayback(); frame = requestAnimationFrame(update); };
+    frame = requestAnimationFrame(update);
+    return () => cancelAnimationFrame(frame);
+  }, [editor.playing, editor.syncPlayback]);
 
   return <section className="edit-workspace" aria-label="音频编辑工作区">
     {!editor.desktop && <Alert type="info" showIcon title="请使用桌面应用编辑音频" />}
     <section className="edit-project-toolbar" aria-label="工程管理">
-      <Space wrap>
+      <div className="edit-project-actions"><Space wrap>
         <Input aria-label="工程名称" value={editor.projectName} maxLength={80}
           disabled={!editor.desktop || locked || editor.importing} style={{ width: 180 }}
           onChange={(event) => editor.setProjectName(event.target.value)} />
@@ -45,9 +53,12 @@ function AudioEditor({ editor, speechRecords, editRecords, onPlay }: Props) {
           onChange={(id: string) => { void editor.openProject(id); }} />
         <Button type="primary" disabled={!editor.desktop || locked || editor.importing || editor.invalid || !!editor.missingSources.length}
           loading={editor.projectBusy} onClick={() => { void editor.saveProject(); }}>保存工程</Button>
-      </Space>
+        <Button icon={<SaveOutlined />} loading={editor.saving}
+          disabled={!editor.desktop || locked || editor.importing || editor.invalid || !editor.clips.length}
+          onClick={() => { void editor.save(); }}>导出音频</Button>
+      </Space></div>
       <p role="status" aria-live="polite">{editor.projectStatus}</p>
-      <small>素材随工程托管。新建或切换前会自动保存当前作品；自动保存间隔 1.5 秒，未完成写入的改动可能丢失。</small>
+      <Tooltip title="素材随工程托管。新建或切换前会自动保存；自动保存间隔 1.5 秒，未完成写入的改动可能丢失。"><span className="edit-project-help" tabIndex={0}>自动保存说明</span></Tooltip>
       {editor.missingSources.length > 0 && <Alert type="error" showIcon title="工程素材丢失或内容校验失败"
         description={<ul>{editor.missingSources.map((source) => <li key={source.assetId}>{source.name} <Button size="small"
           disabled={locked || editor.importing} onClick={() => { void editor.relinkSource(source.assetId); }}>重新定位原文件</Button></li>)}</ul>} />}
@@ -55,11 +66,9 @@ function AudioEditor({ editor, speechRecords, editRecords, onPlay }: Props) {
     <div className="edit-studio-top">
       <AudioLibrary editor={editor} speechRecords={speechRecords} editRecords={editRecords} gesture={viewport.gesture} locked={locked} />
       <section className="edit-inspector" aria-labelledby="edit-inspector-title">
-        <div className="edit-library-heading"><h3 id="edit-inspector-title">片段属性</h3><span>{selected ? "精细调整每一段声音" : "等待选择片段"}</span></div>
+        <div className="edit-library-heading"><h3 id="edit-inspector-title">片段属性</h3></div>
         {selected && selectedSource ? <ClipInspector editor={editor} clip={selected} source={selectedSource} locked={locked} /> : <div className="edit-inspector-placeholder">
-          <span className="edit-empty-icon" aria-hidden="true"><SlidersOutlined /></span>
-          <p>选择片段，雕琢细节</p>
-          <span>点击时间线中的片段<br />调整起止时间、位置与音量</span>
+          <p>选择时间线片段以调整属性</p>
         </div>}
       </section>
     </div>
@@ -67,11 +76,14 @@ function AudioEditor({ editor, speechRecords, editRecords, onPlay }: Props) {
     {editor.notice && <Alert type={editor.notice.type} showIcon title={editor.notice.message} />}
     <AudioTimeline editor={editor} viewport={viewport} locked={locked} />
     {editor.rendering && <div className="edit-rendering-status" role="status"><Spin size="small" /> 正在渲染试听…</div>}
-    {previewUrl && <div className="edit-preview">
-      <audio key={previewUrl} ref={editor.audioRef} controls autoPlay src={previewUrl} aria-label="编辑试听"
-        onPlay={() => { setPlaybackError(null); onPlay(); }} onError={() => setPlaybackError({ url: previewUrl, message: "无法播放试听音频，请重新试听。" })} />
-      {playbackError?.url === previewUrl && <p role="alert" className="edit-field-error">{playbackError.message}</p>}
+    {previewUrl && <div className="edit-playback-media">
+      <audio key={previewUrl} ref={editor.audioRef} src={previewUrl} aria-label="编辑试听"
+        onLoadedMetadata={editor.initializePlayback} onTimeUpdate={editor.syncPlayback} onSeeked={editor.syncPlayback}
+        onPause={editor.syncPlayback} onEnded={editor.syncPlayback}
+        onPlay={() => { editor.syncPlayback(); setPlaybackError(null); onPlay(); }}
+        onError={() => { editor.stopPreview(); setPlaybackError({ url: previewUrl, message: "无法播放试听音频，请重新试听。" }); }} />
     </div>}
+    {playbackError && (!previewUrl || playbackError.url === previewUrl) && <p role="alert" className="edit-field-error">{playbackError.message}</p>}
     <FloatingSourcePreview editor={editor} gesture={viewport.gesture} />
   </section>;
 }

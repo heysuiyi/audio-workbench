@@ -1,15 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { Checkbox } from "antd";
+import { useEffect, useRef } from "react";
 import type { SpeechAlignmentSegment } from "../types";
 
 type SentenceTranscriptProps = {
   segments: SpeechAlignmentSegment[];
   activeIndex: number;
   onSeek: (seconds: number) => void;
+  follow: boolean;
 };
 
-function SentenceTranscript({ segments, activeIndex, onSeek }: SentenceTranscriptProps) {
-  const [follow, setFollow] = useState(true);
+function SentenceTranscript({ segments, activeIndex, onSeek, follow }: SentenceTranscriptProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const previousIndex = useRef(-1);
 
@@ -29,11 +28,6 @@ function SentenceTranscript({ segments, activeIndex, onSeek }: SentenceTranscrip
   }, [activeIndex, follow]);
 
   return (
-    <>
-      <div className="history-sentence-toolbar">
-        <Checkbox checked={follow} onChange={(event) => setFollow(event.target.checked)}>跟随播放</Checkbox>
-        <span>点击句子跳转，不改变播放或暂停状态</span>
-      </div>
       <div className="history-original-scroll history-sentence-scroll" ref={scrollRef} tabIndex={0} aria-label="逐句原文">
         <ol className="history-sentences">
           {segments.map((segment, index) => {
@@ -45,12 +39,10 @@ function SentenceTranscript({ segments, activeIndex, onSeek }: SentenceTranscrip
                   <button type="button" className="history-sentence-text" aria-current={active ? "true" : undefined}
                     onClick={() => onSeek(segment.start!)}>
                     {segment.text}
-                    {segment.partial && <span className="history-sentence-quality">部分对齐</span>}
                   </button>
                 ) : (
                   <span className="history-sentence-text is-unaligned">
                     {segment.text}
-                    <span className="history-sentence-quality" title="没有可靠的字符时间，无法跳转">未对齐 · 无可靠时间</span>
                   </span>
                 )}
               </li>
@@ -58,7 +50,6 @@ function SentenceTranscript({ segments, activeIndex, onSeek }: SentenceTranscrip
           })}
         </ol>
       </div>
-    </>
   );
 }
 

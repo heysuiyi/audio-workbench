@@ -39,8 +39,7 @@ function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate }: Spee
 
   return (
     <div className="workspace">
-      <div className="speech-stage">
-        <section className="preview-panel" aria-label="音频预览">
+      <div hidden>
           {livePreview && playback ? (
             <RealtimeAudioPlayer
               playback={playback}
@@ -60,12 +59,14 @@ function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate }: Spee
               key={audio?.url ?? "empty"}
               audio={audio}
               generating={generating}
+              showArtwork={false}
               onPlay={stopPreview}
               transportTarget={transportTarget}
               notificationTarget={notificationTarget}
             />
           )}
-        </section>
+      </div>
+      <div className="speech-stage">
         <section className="editor-panel" aria-label="文稿编辑">
           <div className="speech-document">
             <Input.TextArea
@@ -78,14 +79,14 @@ function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate }: Spee
               onChange={(event) => onChange({ text: event.target.value })}
               placeholder="写下你想表达的内容……"
             />
-            <Typography.Text type="secondary" className="editor-caption" aria-live="polite">
-              {Array.from(text).length} 字符
-            </Typography.Text>
             <div className="speech-actions">
               <Button type="text" shape="circle" icon={<FileTextOutlined />} aria-label="填入示例" title="填入示例"
                 disabled={generating} onClick={() => onChange({ text: EXAMPLE_SPEECH_TEXT })} />
               <Button type="text" shape="circle" className="clear-button" icon={<ClearOutlined />} aria-label="清空" title="清空"
                 disabled={generating || !text} onClick={() => onChange({ text: "" })} />
+              <Typography.Text type="secondary" className="editor-caption" aria-live="polite">
+                {Array.from(text).length} 字符
+              </Typography.Text>
               <Button
                 type="primary"
                 shape="circle"

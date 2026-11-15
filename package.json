@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "test": "node --test src/features/audio-edit/timeline.test.mjs src/features/audio-edit/hooks/useAudioEditor.test.mjs src/features/history/alignment.test.mjs src/shared/errors/appError.test.mjs",
+    "test": "node --test src/features/audio-edit/timeline.test.mjs src/features/audio-edit/hooks/useAudioEditor.test.mjs src/features/history/alignment.test.mjs src/shared/errors/appError.test.mjs src/features/speech/hooks/reset.test.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",

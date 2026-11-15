@@ -58,15 +58,11 @@
 .history-audio-panel .audio-preview { flex: 0 0 auto; max-width: var(--history-player-size); }
 .history-audio-panel .turntable { width: min(100%, var(--history-player-size)); margin-bottom: 0; }
 .history-transcript { display: flex; flex-direction: column; gap: calc(var(--stage-space) * 2 / 3); width: 100%; min-width: 0; height: var(--stage-text-height); justify-self: center; text-align: center; }
-.history-record-heading { flex-shrink: 0; }
-.history-record-heading h3.ant-typography { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0 0 calc(var(--stage-space) / 3); color: #354a3a; font-size: clamp(16px, calc(22 * var(--stage-unit)), 24px); font-weight: 500; overflow-wrap: anywhere; }
-.history-record-caption.ant-typography { color: #7b8476; font-size: var(--stage-label-size); overflow-wrap: anywhere; }
-.history-original-scroll { min-height: 80px; min-width: 0; flex: 1 1 auto; overflow-y: auto; padding: calc(var(--stage-space) / 3) var(--stage-space); }
+.history-original-scroll { min-height: 80px; min-width: 0; flex: 1 1 auto; overflow-y: auto; scrollbar-width: none; padding: calc(var(--stage-space) / 3) var(--stage-space); }
+.history-original-scroll::-webkit-scrollbar { display: none; }
 .history-original-scroll:focus-visible { outline: 1px solid #a9bba0; outline-offset: -1px; border-radius: 8px; }
 .history-original-text.ant-typography { margin: 0; color: #52634d; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9; font-size: var(--stage-font-size); user-select: text; }
-.history-record-details { flex-shrink: 0; max-height: 160px; overflow-y: auto; padding: 0 var(--stage-space); text-align: left; font-size: var(--stage-label-size); color: #63745e; }
-.history-record-details summary { width: fit-content; margin: 0 auto; padding: 4px; cursor: pointer; color: #7b8476; }
-.record-metadata { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin: 16px 0 0; }
+.record-metadata { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; width: min(320px, calc(100vw - 64px)); max-height: min(320px, 55dvh); overflow-y: auto; margin: 0; color: #63745e; font-size: 12px; }
 .record-metadata > div { min-width: 0; }
 .record-metadata dt { margin-bottom: 6px; color: #858d80; }
 .record-metadata dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; user-select: text; }
@@ -77,9 +73,9 @@
 .history-detail-notices .ant-alert-description { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .history-detail-notices > .ant-typography { font-size: 12px; }
 .history-status-check { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 0; }
-.history-playback-dock { position: relative; }
-
-.history-playback-dock > .history-alignment-control { position: absolute; top: 18px; right: 8px; z-index: 1; width: auto; }
+.history-playback-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.history-playback-actions .ant-btn { width: 32px; height: 32px; padding: 4px; color: #63745e; font-size: 18px; }
+.history-playback-actions .ant-btn.is-active { color: #304d37; background: #d2ddce; }
 .history-alignment-trigger.ant-btn { width: 36px; height: 32px; padding: 4px; color: #63745e; font-size: 17px; }
 .history-alignment-trigger.is-failed.ant-btn { color: #ad852f; }
 .history-alignment-busy { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; }
@@ -89,18 +85,15 @@
 .history-alignment-setup p { margin: 6px 0; }
 .history-alignment-setup code { display: block; padding: 8px; background: #dce4d7; border-radius: 6px; white-space: pre-wrap; }
 .history-alignment-notice { flex-shrink: 0; color: #63745e; font-size: 12px; }
-.history-sentence-toolbar { display: flex; flex-shrink: 0; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 16px; color: #7b8476; font-size: 12px; }
-.history-sentence-toolbar .ant-checkbox-wrapper { color: #63745e; font-size: 12px; }
 .history-sentence-scroll { overscroll-behavior-y: contain; padding-block: 28px 40px; mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 40px), transparent); }
 .history-sentences { margin: 0; padding: 0; list-style: none; }
 .history-sentence + .history-sentence { margin-top: calc(var(--stage-space) / 3); }
 .history-sentence-text { display: block; width: 100%; margin: 0; padding: calc(var(--stage-space) / 2); border: 0; border-radius: calc(var(--stage-radius) / 2); color: #63745e; background: transparent; font: inherit; font-size: var(--stage-font-size); line-height: 1.9; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-button.history-sentence-text { cursor: pointer; transition: color 160ms ease, background-color 160ms ease; }
-button.history-sentence-text:hover { color: #354a3a; background: #e0e7dc; }
+button.history-sentence-text { cursor: pointer; transition: color 160ms ease; }
+button.history-sentence-text:hover { color: #354a3a; }
 button.history-sentence-text:focus-visible { outline: 2px solid #50765d; outline-offset: -2px; }
-.history-sentence.is-active .history-sentence-text { color: #304d37; background: #d2ddce; font-weight: 600; }
+.history-sentence.is-active .history-sentence-text { color: #304d37; font-weight: 700; }
 .history-sentence-text.is-unaligned { color: #858d80; }
-.history-sentence-quality { display: block; color: #7b8476; font-size: 11px; font-weight: 400; line-height: 1.7; }
 
 @container (max-width: 760px) {
   .history-detail { --history-player-size: min(260px, 70cqw); }
@@ -114,8 +107,7 @@ button.history-sentence-text:focus-visible { outline: 2px solid #50765d; outline
   .history-group { margin-top: 8px; }
   .history-list { max-height: 220px; overflow-y: auto; }
   .history-transcript { gap: 14px; }
-  .history-record-heading h3.ant-typography { font-size: 18px; }
-  .history-original-scroll, .history-record-details { padding-inline: 8px; }
+  .history-original-scroll { padding-inline: 8px; }
   .record-metadata { grid-template-columns: minmax(0, 1fr); }
 }
 

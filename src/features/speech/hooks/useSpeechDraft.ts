@@ -9,6 +9,7 @@ export type DraftFields = Partial<Pick<SpeechDraft, "text" | "voice" | "style">>
 export interface SpeechDraftController {
   draft: SpeechDraft;
   updateDraft: (changes: DraftFields) => void;
+  reset: () => void;
   saveGenerated: (record: AudioRecord) => void;
   syncRecords: (records: AudioRecord[]) => void;
   removeRecord: (record: AudioRecord) => void;
@@ -22,6 +23,9 @@ export function useSpeechDraft(): SpeechDraftController {
   const [draft, setDraft] = useState(createDraft);
   const updateDraft = useCallback((changes: DraftFields) => {
     setDraft((current) => ({ ...current, ...changes }));
+  }, []);
+  const reset = useCallback(() => {
+    setDraft((current) => ({ ...current, text: "", audio: null }));
   }, []);
 
   const saveGenerated = useCallback((record: AudioRecord) => {
@@ -59,5 +63,5 @@ export function useSpeechDraft(): SpeechDraftController {
       : current);
   }, []);
 
-  return { draft, updateDraft, saveGenerated, syncRecords, removeRecord };
+  return { draft, updateDraft, reset, saveGenerated, syncRecords, removeRecord };
 }

@@ -53,6 +53,10 @@ function AudioWorkbench() {
     editor.stopPreview();
     editor.cancelGesture();
     history.selectRecord(id);
+    if (feature === "speech" && id === null) {
+      speechDraft.reset();
+      speech.reset();
+    }
     mainContentRef.current?.scrollTo({ top: 0 });
   }
 

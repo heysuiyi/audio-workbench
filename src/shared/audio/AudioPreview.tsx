@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { UploadOutlined } from "@ant-design/icons";
-import { Alert, Button, Spin, Typography } from "antd";
+import { Alert, Button, Typography } from "antd";
 import type { PreviewAudio } from "./types";
 import VinylRecord from "./VinylRecord";
 import AudioPlaybackControls from "./AudioPlaybackControls";
+import PlaybackBar from "./PlaybackBar";
 
 
 type AudioPreviewProps = {
@@ -16,9 +17,11 @@ type AudioPreviewProps = {
   notificationTarget?: HTMLElement | null;
   onPositionChange?: (seconds: number) => void;
   onSeekReady?: (seek: ((seconds: number) => void) | null) => void;
+  playbackActions?: ReactNode;
+  showArtwork?: boolean;
 };
 
-function AudioPreview({ audio, generating = false, onImport, onPlay, transportTarget, notificationTarget, onPositionChange, onSeekReady }: AudioPreviewProps) {
+function AudioPreview({ audio, generating = false, onImport, onPlay, transportTarget, notificationTarget, onPositionChange, onSeekReady, playbackActions, showArtwork = true }: AudioPreviewProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [duration, setDuration] = useState<number | null>(null);
@@ -75,13 +78,10 @@ function AudioPreview({ audio, generating = false, onImport, onPlay, transportTa
   }
   const transport = (
     <div className="audio-transport">
-      {audio && (
+        <PlaybackBar title={audio ? audio.title || audio.fileName : ""} description={audio?.description} actions={playbackActions}>
           <AudioPlaybackControls
-            title={audio.title || audio.fileName}
-            description={audio.description}
-            controlsHidden={missing}
-            playing={playing} position={position} duration={duration} volume={volume} muted={muted}
-            disabled={!!error}
+            playing={playing} position={position} duration={audio ? duration : 0} volume={volume} muted={muted}
+            disabled={!audio || missing || !!error}
             onTogglePlayback={() => { void togglePlayback(); }}
             onSeek={seek}
             onMutedChange={(value) => { if (audioRef.current) audioRef.current.muted = value; }}
@@ -92,18 +92,12 @@ function AudioPreview({ audio, generating = false, onImport, onPlay, transportTa
               }
             }}
           />
-      )}
+        </PlaybackBar>
     </div>
   );
 
-  const notifications = (generating || missing || error) ? (
+  const notifications = (missing || error) ? (
     <div className="audio-preview-notices">
-      {generating && (
-        <Typography.Paragraph type="secondary" className="preview-status" role="status">
-          {audio ? "正在生成，仍可回听上一段音频" : "正在生成音频…"}
-          {!audio && <Spin size="small" aria-label="正在等待生成结果" />}
-        </Typography.Paragraph>
-      )}
       {missing && <Alert type="warning" title="音频文件缺失或无效"
         description="文件可能已移动、删除或损坏。请刷新状态，或重新生成／导入完整音频。" showIcon />}
       {error && <Alert type="error" title={error} showIcon />}
@@ -112,14 +106,14 @@ function AudioPreview({ audio, generating = false, onImport, onPlay, transportTa
 
   return (
     <div className="audio-preview">
-      {!audio && (
+      {showArtwork && !audio && (
         <div className="listening-area">
           <VinylRecord />
           {!generating && !transportTarget && <Typography.Text type="secondary">生成或导入音频后试听</Typography.Text>}
         </div>
       )}
       {audio && <div className="player-card">
-        <VinylRecord playing={playing} />
+        {showArtwork && <VinylRecord playing={playing} />}
         {!missing && (
           <audio
             ref={audioRef}

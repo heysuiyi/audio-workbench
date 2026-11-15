@@ -3,9 +3,6 @@ import { Popover, Slider } from "antd";
 import "./audio-playback-controls.css";
 
 type AudioPlaybackControlsProps = {
-  title?: string;
-  description?: string;
-  controlsHidden?: boolean;
   playing: boolean;
   position: number;
   duration: number | null;
@@ -26,7 +23,6 @@ function formatTime(seconds: number | null) {
 
 /** Controlled transport: the caller owns the media element or playback engine. */
 function AudioPlaybackControls({
-  title, description, controlsHidden = false,
   playing, position, duration, volume, muted, disabled = false,
   onTogglePlayback, onSeek, onVolumeChange, onMutedChange,
 }: AudioPlaybackControlsProps) {
@@ -34,14 +30,7 @@ function AudioPlaybackControls({
   const current = Number.isFinite(position) ? Math.min(end, Math.max(0, position)) : 0;
   const seekDisabled = disabled || end === 0;
   return (
-    <section className={`audio-playback-controls${title || description ? " has-info" : ""}`} aria-label="音频播放控制">
-      {(title || description) && (
-        <div className="audio-playback-info">
-          {title && <strong className="audio-playback-title" title={title}>{title}</strong>}
-          {description && <span className="audio-playback-description">{description}</span>}
-        </div>
-      )}
-      {!controlsHidden && <>
+    <section className="audio-playback-controls" aria-label="音频播放控制">
       <div className="audio-playback-buttons">
         <button type="button" className="audio-playback-button audio-playback-toggle" aria-label={playing ? "暂停" : "播放"}
           title={playing ? "暂停" : "播放"} disabled={disabled} onClick={onTogglePlayback}>
@@ -55,7 +44,7 @@ function AudioPlaybackControls({
               tooltip={{ formatter: (value) => `${value}%` }} onChange={(value) => onVolumeChange(value / 100)} />
           </div>
         }>
-          <button type="button" className="audio-playback-button" aria-label="调整音量" title="调整音量">
+          <button type="button" className="audio-playback-button" aria-label="调整音量" title="调整音量" disabled={disabled}>
             {muted || volume === 0 ? <MutedOutlined /> : <SoundOutlined />}
           </button>
         </Popover>
@@ -66,7 +55,6 @@ function AudioPlaybackControls({
           ariaLabelForHandle="播放进度" tooltip={{ formatter: (value) => formatTime(value ?? 0) }} onChange={onSeek} />
         <span>{formatTime(duration)}</span>
       </div>
-      </>}
     </section>
   );
 }

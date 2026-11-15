@@ -36,6 +36,7 @@ export interface SpeechGenerationView {
 export interface SpeechGenerationController extends SpeechGenerationView {
   generate: (input: SpeechGenerationInput, mode: SpeechGenerationMode) => Promise<AudioRecord | null>;
   canNavigate: () => boolean;
+  reset: () => void;
 }
 
 type GenerationSession = {
@@ -306,8 +307,22 @@ export function useSpeechGeneration(): SpeechGenerationController {
     return !requestInFlight.current;
   }
 
+  function reset(): void {
+    if (requestInFlight.current) return;
+    const session = activeSession.current;
+    activeSession.current = null;
+    session?.player?.stop();
+    setGenerationMode(null);
+    setPhase("idle");
+    setGenerationError("");
+    setCanCancel(false);
+    setCancelling(false);
+    setPlayback(null);
+    setReceivedSeconds(0);
+  }
+
   return {
-    configuration, generating, generationMode, phase, generationError, generate, canNavigate,
+    configuration, generating, generationMode, phase, generationError, generate, canNavigate, reset,
     canCancel, cancelling, cancelGeneration, playback, receivedSeconds, stopPreview,
     volume, muted, setVolume, setMuted,
   };

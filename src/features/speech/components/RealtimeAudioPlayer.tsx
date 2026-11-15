@@ -3,7 +3,6 @@ import { CustomerServiceOutlined, MutedOutlined, SoundOutlined, StopOutlined } f
 import { Button, Slider, Tag, Typography } from "antd";
 import type { PcmPlaybackSnapshot, PcmPlaybackState } from "../../../shared/audio/PcmPlayer";
 import type { SpeechGenerationPhase } from "../hooks/useSpeechGeneration";
-import VinylRecord from "../../../shared/audio/VinylRecord";
 
 const playbackLabels: Record<PcmPlaybackState, string> = {
   waiting: "等待首段音频",
@@ -85,12 +84,7 @@ function RealtimeAudioPlayer({
       </Typography.Text>
     </div>
   );
-  return (
-    <section className="realtime-player" aria-label="实时音频试听">
-      <VinylRecord playing={playback.state === "playing" || playback.state === "draining"} />
-      {transportTarget ? createPortal(transport, transportTarget) : transport}
-    </section>
-  );
+  return transportTarget ? createPortal(transport, transportTarget) : transport;
 }
 
 export default RealtimeAudioPlayer;

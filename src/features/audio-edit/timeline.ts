@@ -27,6 +27,20 @@ export function clipEnd(clip: TimelineClip): number {
   return clip.offsetFrame + (clip.endFrame - clip.startFrame);
 }
 
+/** Prefer a selected intersecting clip; never guess between overlapping tracks. */
+export function clipAtPlayhead(clips: TimelineClip[], position: number, selectedId: string | null): TimelineClip | null {
+  if (!Number.isSafeInteger(position) || position < 0) return null;
+  let candidate: TimelineClip | null = null;
+  let count = 0;
+  for (const clip of clips) {
+    if (position <= clip.offsetFrame || position >= clipEnd(clip)) continue;
+    if (clip.id === selectedId) return clip;
+    candidate = clip;
+    count += 1;
+  }
+  return count === 1 ? candidate : null;
+}
+
 export function clipsOverlap(a: TimelineClip, b: TimelineClip): boolean {
   return a.id !== b.id && a.trackId === b.trackId
     && a.offsetFrame < clipEnd(b) && b.offsetFrame < clipEnd(a);

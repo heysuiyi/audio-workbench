@@ -1,5 +1,6 @@
-import type { ReactNode, Ref } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import App from "../shared/components/App";
+import { PlaybackDockTarget } from "../shared/audio/PlaybackDock";
 
 type WorkbenchLayoutProps = {
   navigation: ReactNode;
@@ -11,13 +12,15 @@ type WorkbenchLayoutProps = {
 };
 
 export default function WorkbenchLayout({ navigation, sidebar, header, children, dialogs, mainRef }: WorkbenchLayoutProps) {
-  return <App className="workbench">
+  const [playbackTarget, setPlaybackTarget] = useState<HTMLDivElement | null>(null);
+  return <PlaybackDockTarget.Provider value={playbackTarget}><App className="workbench">
     {navigation}
     {sidebar}
     <main ref={mainRef} className="main-content">
-      <header className="workbench-header">{header}</header>
+      {header && <header className="workbench-header">{header}</header>}
       {children}
+      <div className="workbench-playback-host" ref={setPlaybackTarget} />
     </main>
     {dialogs}
-  </App>;
+  </App></PlaybackDockTarget.Provider>;
 }

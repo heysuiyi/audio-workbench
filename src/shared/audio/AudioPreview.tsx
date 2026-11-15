@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { MutedOutlined, PauseOutlined, PlayCircleFilled, ReloadOutlined, SoundOutlined, UploadOutlined } from "@ant-design/icons";
-import { Alert, Button, Slider, Spin, Typography } from "antd";
+import { UploadOutlined } from "@ant-design/icons";
+import { Alert, Button, Spin, Typography } from "antd";
 import type { PreviewAudio } from "./types";
 import VinylRecord from "./VinylRecord";
-
-function formatTime(seconds: number | null) {
-  if (seconds === null || !Number.isFinite(seconds)) return "--:--";
-  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-}
+import AudioPlaybackControls from "./AudioPlaybackControls";
 
 
 type AudioPreviewProps = {
@@ -79,45 +75,24 @@ function AudioPreview({ audio, generating = false, onImport, onPlay, transportTa
   }
   const transport = (
     <div className="audio-transport">
-      {audio && <>
-        <div className="audio-file-info">
-          <Typography.Text strong title={audio.title || audio.fileName}>{audio.title || audio.fileName}</Typography.Text>
-          {audio.description && <Typography.Text type="secondary">{audio.description}</Typography.Text>}
-        </div>
-        {!missing && (
-          <>
-          <div className="file-player-progress">
-            <Slider min={0} max={duration ?? 0} step={0.1} value={position}
-              disabled={!duration || !!error}
-              ariaLabelForHandle="播放进度"
-              tooltip={{ formatter: (value) => formatTime(value ?? 0) }}
-              onChange={seek} />
-            <div className="file-player-times"><span>{formatTime(position)}</span><span>{formatTime(duration)}</span></div>
-          </div>
-          <div className="file-player-controls">
-            <Button type="text" shape="circle" icon={<ReloadOutlined />} aria-label="从头播放"
-              disabled={!duration || !!error} onClick={() => {
-                seek(0);
-                if (audioRef.current?.paused) void togglePlayback();
-              }} />
-            <Button type="primary" shape="circle" className="vinyl-play-button"
-              icon={playing ? <PauseOutlined /> : <PlayCircleFilled />}
-              aria-label={playing ? "暂停" : "播放"} onClick={() => { void togglePlayback(); }} />
-            <Button type="text" shape="circle" icon={muted || volume === 0 ? <MutedOutlined /> : <SoundOutlined />}
-              aria-label={muted ? "取消静音" : "静音"} aria-pressed={muted}
-              onClick={() => { if (audioRef.current) audioRef.current.muted = !muted; }} />
-            <Slider min={0} max={100} value={muted ? 0 : Math.round(volume * 100)}
-              ariaLabelForHandle="音量" tooltip={{ formatter: (value) => `${value}%` }}
-              onChange={(value) => {
-                if (audioRef.current) {
-                  audioRef.current.volume = value / 100;
-                  audioRef.current.muted = false;
-                }
-              }} />
-          </div>
-          </>
-        )}
-      </>}
+      {audio && (
+          <AudioPlaybackControls
+            title={audio.title || audio.fileName}
+            description={audio.description}
+            controlsHidden={missing}
+            playing={playing} position={position} duration={duration} volume={volume} muted={muted}
+            disabled={!!error}
+            onTogglePlayback={() => { void togglePlayback(); }}
+            onSeek={seek}
+            onMutedChange={(value) => { if (audioRef.current) audioRef.current.muted = value; }}
+            onVolumeChange={(value) => {
+              if (audioRef.current) {
+                audioRef.current.volume = value;
+                audioRef.current.muted = false;
+              }
+            }}
+          />
+      )}
     </div>
   );
 
@@ -152,6 +127,7 @@ function AudioPreview({ audio, generating = false, onImport, onPlay, transportTa
             hidden
             preload="metadata"
             src={audio.url}
+            muted={muted}
             aria-label="音频播放器"
             onPlay={() => { setPlaying(true); onPlay?.(); }}
             onPause={() => setPlaying(false)}
@@ -166,6 +142,7 @@ function AudioPreview({ audio, generating = false, onImport, onPlay, transportTa
               setMuted(event.currentTarget.muted);
             }}
             onLoadedMetadata={(event) => {
+              event.currentTarget.volume = volume;
               const value = event.currentTarget.duration;
               setDuration(Number.isFinite(value) ? value : null);
               updatePosition(event.currentTarget.currentTime);

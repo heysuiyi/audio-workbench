@@ -29,7 +29,7 @@ function HistoryList({ feature, history, disabled, onSelectRecord, onRequestDial
           disabled={disabled}
           onClick={() => setHistoryExpanded((expanded) => !expanded)}
         >
-          <span className="sidebar-label">{feature === "speech" ? "历史记录" : "编辑历史"}</span>
+          <span className="sidebar-label">历史记录</span>
           <DownOutlined className={`history-chevron${historyExpanded ? " is-expanded" : ""}`} />
         </Button>
         <Button

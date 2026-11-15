@@ -1,22 +1,20 @@
 import { AudioOutlined, PlusOutlined } from "@ant-design/icons";
 import { Button, Typography } from "antd";
-import type { SpeechGenerationMode } from "../features/speech/types";
 import type { AudioHistoryController } from "../features/history/hooks/useAudioHistory";
 import type { AudioRecordKind, HistoryDialogRequest } from "../features/history/types";
 import HistoryList from "../features/history/components/HistoryList";
 
 type WorkbenchSidebarProps = {
   feature: AudioRecordKind;
-  mode: SpeechGenerationMode;
   disabled: boolean;
   history: AudioHistoryController;
-  onNavigate: (mode: SpeechGenerationMode) => void;
+  onNavigate: () => void;
   onSelectRecord: (id: string) => void;
   onRequestDialog: (request: HistoryDialogRequest) => void;
 };
 
 function WorkbenchSidebar({
-  feature, mode, disabled, history, onNavigate, onSelectRecord, onRequestDialog,
+  feature, disabled, history, onNavigate, onSelectRecord, onRequestDialog,
 }: WorkbenchSidebarProps) {
   return (
     <aside className="sidebar" aria-label="工作台侧栏">
@@ -31,24 +29,13 @@ function WorkbenchSidebar({
           type="text"
           block
           icon={<PlusOutlined />}
-          className={`sidebar-home${history.selectedId === null && (feature === "edit" || mode === "batch") ? " is-selected" : ""}`}
-          aria-current={history.selectedId === null && (feature === "edit" || mode === "batch") ? "page" : undefined}
+          className={`sidebar-home${history.selectedId === null ? " is-selected" : ""}`}
+          aria-current={history.selectedId === null ? "page" : undefined}
           disabled={disabled}
-          onClick={() => onNavigate("batch")}
+          onClick={onNavigate}
         >
           {feature === "speech" ? "开始配音" : "开始编辑"}
         </Button>
-        {feature === "speech" && <Button
-          type="text"
-          block
-          icon={<AudioOutlined />}
-          className={`sidebar-home${history.selectedId === null && mode === "stream" ? " is-selected" : ""}`}
-          aria-current={history.selectedId === null && mode === "stream" ? "page" : undefined}
-          disabled={disabled}
-          onClick={() => onNavigate("stream")}
-        >
-          流式配音
-        </Button>}
       </nav>
       <HistoryList
           feature={feature}

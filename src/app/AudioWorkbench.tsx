@@ -7,7 +7,8 @@ import AudioEditor from "../features/audio-edit/components/AudioEditor";
 import HistoryDetail from "../features/history/components/HistoryDetail";
 import HistoryRecordDialogs from "../features/history/components/HistoryRecordDialogs";
 import SpeechWorkspace from "../features/speech/components/SpeechWorkspace";
-import { useSpeechDrafts } from "../features/speech/hooks/useSpeechDrafts";
+import SpeechSettings from "../features/speech/components/SpeechSettings";
+import { useSpeechDraft } from "../features/speech/hooks/useSpeechDraft";
 import { useSpeechGeneration } from "../features/speech/hooks/useSpeechGeneration";
 import { useAudioHistory } from "../features/history/hooks/useAudioHistory";
 import { useAudioEditor } from "../features/audio-edit/hooks/useAudioEditor";
@@ -23,7 +24,7 @@ function AudioWorkbench() {
   const [dialogRequest, setDialogRequest] = useState<HistoryDialogRequest | null>(null);
   const mainContentRef = useRef<HTMLElement>(null);
   const speech = useSpeechGeneration();
-  const drafts = useSpeechDrafts();
+  const speechDraft = useSpeechDraft();
   const pauseRecord = useCallback((record: AudioRecord) => {
     const source = convertFileSrc(record.path);
     mainContentRef.current?.querySelectorAll("audio").forEach((element) => {
@@ -31,8 +32,8 @@ function AudioWorkbench() {
     });
   }, []);
   const speechHistory = useAudioHistory("speech", {
-    onRecordsChanged: drafts.syncRecords,
-    onDeleted: drafts.removeRecord,
+    onRecordsChanged: speechDraft.syncRecords,
+    onDeleted: speechDraft.removeRecord,
     beforeDelete: pauseRecord,
   });
   const editHistory = useAudioHistory("edit", { beforeDelete: pauseRecord });
@@ -44,7 +45,7 @@ function AudioWorkbench() {
     ? history.records.find((record) => record.id === dialogRequest.recordId)
     : undefined;
 
-  function selectView(id: string | null, nextMode = mode) {
+  function selectView(id: string | null) {
     if (!speech.canNavigate()) return;
     setDialogRequest(null);
     mainContentRef.current?.querySelectorAll("audio").forEach((element) => element.pause());
@@ -52,7 +53,6 @@ function AudioWorkbench() {
     editor.stopPreview();
     editor.cancelGesture();
     history.selectRecord(id);
-    if (id === null && feature === "speech") setMode(nextMode);
     mainContentRef.current?.scrollTo({ top: 0 });
   }
 
@@ -69,13 +69,13 @@ function AudioWorkbench() {
   }
 
   async function generateSpeech() {
-    const draft = drafts.drafts[mode];
+    const draft = speechDraft.draft;
     if (speech.generating || speech.configuration !== "configured" || !draft.text.trim()) return;
     mainContentRef.current?.querySelectorAll("audio").forEach((element) => element.pause());
     const requestedMode = mode;
     const record = await speech.generate(draft, requestedMode);
     if (!record) return;
-    drafts.saveGenerated(requestedMode, record);
+    speechDraft.saveGenerated(record);
     speechHistory.addRecord(record);
   }
 
@@ -85,16 +85,28 @@ function AudioWorkbench() {
       navigation={<FeatureNavigation feature={feature} disabled={speech.generating} onSelect={selectFeature} />}
       sidebar={<WorkbenchSidebar
         feature={feature}
-        mode={mode}
         disabled={speech.generating}
         history={history}
-        onNavigate={(nextMode) => selectView(null, nextMode)}
+        onNavigate={() => selectView(null)}
         onSelectRecord={(id) => selectView(id)}
         onRequestDialog={setDialogRequest}
       />}
-      header={<div>
-        <Typography.Title level={2}>{selectedRecord ? "历史记录" : feature === "edit" ? "音频编辑" : mode === "stream" ? "流式配音" : "开始配音"}</Typography.Title>
-        {feature === "speech" && !selectedRecord && <Typography.Text type="secondary" className="workspace-context">mimo-v2.5-tts</Typography.Text>}
+      header={feature === "edit" && !selectedRecord ? null : <div>
+        {selectedRecord && <Typography.Title level={2}>历史记录</Typography.Title>}
+        {feature === "speech" && !selectedRecord &&
+          <SpeechSettings
+            voice={speechDraft.draft.voice}
+            style={speechDraft.draft.style}
+            mode={mode}
+            disabled={speech.generating}
+            onChange={speechDraft.updateDraft}
+            onModeChange={(nextMode) => {
+              if (!speech.canNavigate()) return;
+              speech.stopPreview();
+              setMode(nextMode);
+            }}
+          />
+        }
       </div>}
       dialogs={<HistoryRecordDialogs
         record={dialogRecord}
@@ -129,9 +141,9 @@ function AudioWorkbench() {
       ) : (
         <SpeechWorkspace
           mode={mode}
-          draft={drafts.drafts[mode]}
+          draft={speechDraft.draft}
           generation={speech}
-          onChange={(changes) => drafts.updateDraft(mode, changes)}
+          onChange={speechDraft.updateDraft}
           onGenerate={() => { void generateSpeech(); }}
         />
       )}

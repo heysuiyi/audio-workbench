@@ -1,14 +1,20 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { CaretRightOutlined, PauseOutlined, StepBackwardOutlined, QuestionCircleOutlined, RedoOutlined, UndoOutlined } from "@ant-design/icons";
-import { Button, Input, Tooltip } from "antd";
+import { Button, Tooltip } from "antd";
 import type { AudioEditorController } from "../types";
 import { SAMPLE_RATE } from "../types";
-import { formatFrames, parseFrameTime } from "../timeline";
+import { clipAtPlayhead, formatFrames } from "../timeline";
 import { TIMELINE_GAP_HEIGHT, TIMELINE_RULER_HEIGHT, TIMELINE_TRACK_HEIGHT } from "../hooks/useTimelineGesture";
 import type { TimelineViewport } from "../hooks/useTimelineViewport";
 import TimelineClipView from "./TimelineClip";
 
 const timelineHelp = "拖动移动，两端裁剪；轨道间隙新建轨道，同轨不可重叠。方向键 10ms，Shift 1s；Alt 暂停吸附；Esc 取消。右键或 Shift+F10 打开片段菜单，Ctrl/⌘+D 复制，Delete 删除。";
+
+const clipCutTools = [
+  { action: "split", label: "在播放头处分割片段", path: "M7 4h3v16H7M17 4h-3v16h3" },
+  { action: "trim-left", label: "裁掉播放头左侧片段内容", path: "M17 4h-5v16h5", removed: "M6 4v16" },
+  { action: "trim-right", label: "裁掉播放头右侧片段内容", path: "M7 4h5v16H7", removed: "M18 4v16" },
+] as const;
 
 function AudioTimeline({ editor, viewport, locked }: {
   editor: AudioEditorController;
@@ -18,13 +24,9 @@ function AudioTimeline({ editor, viewport, locked }: {
   const [clipMenuId, setClipMenuId] = useState<string | null>(null);
   const { gesture, viewportWidth, latestEnd, scale, candidate, width, tracks, rowHeight, timelineHeight, scrollLeft, ticks, onScroll } = viewport;
   const clipProps = { editor, gesture, scale, locked, clipMenuId, setClipMenuId };
-  const [rangeStart, setRangeStart] = useState("00:00.000");
-  const [rangeEnd, setRangeEnd] = useState("");
-  const start = parseFrameTime(rangeStart);
-  const end = rangeEnd.trim() ? parseFrameTime(rangeEnd) : latestEnd;
-  const rangeValid = start !== null && end !== null && start < end && end <= latestEnd;
-  const unavailable = !editor.desktop || locked || editor.invalid || editor.rendering || !editor.clips.length;
   const seekDisabled = locked || !editor.desktop;
+  const cutTarget = clipAtPlayhead(editor.clips, editor.playhead, editor.selectedId);
+  const cutDisabled = !editor.desktop || locked || editor.importing || editor.invalid || !cutTarget;
   function seekPointer(event: PointerEvent<HTMLDivElement>) {
     if (seekDisabled) return;
     const timeline = event.currentTarget.parentElement;
@@ -54,18 +56,25 @@ function AudioTimeline({ editor, viewport, locked }: {
   const seekEvents = { onPointerDown: beginSeek, onPointerMove: moveSeek, onPointerUp: endSeek,
     onPointerCancel: endSeek, onKeyDown: seekKey };
 
-  return <section className="edit-timeline-section" aria-labelledby="edit-timeline-title">
+  return <section className="edit-timeline-section" aria-label="音频编辑时间线">
     <div className="edit-timeline-toolbar" role="toolbar" aria-label="音频编辑工具栏">
       <div className="edit-tool-group edit-tool-history">
-      <div className="edit-timeline-heading">
-        <h3 id="edit-timeline-title">编辑工作台</h3>
-        <Tooltip title={timelineHelp}><Button type="text" size="small" icon={<QuestionCircleOutlined />} aria-label="时间线操作帮助" /></Tooltip>
-      </div>
       <div className="edit-history-actions" role="group" aria-label="编辑历史">
         <Tooltip title="撤销 · Ctrl / ⌘ + Z"><Button type="text" size="small" icon={<UndoOutlined />} aria-label="撤销"
           disabled={locked || !editor.canUndo} onClick={editor.undo} /></Tooltip>
         <Tooltip title="重做 · Ctrl / ⌘ + Shift + Z"><Button type="text" size="small" icon={<RedoOutlined />} aria-label="重做"
           disabled={locked || !editor.canRedo} onClick={editor.redo} /></Tooltip>
+      </div>
+      <div className="edit-history-actions" role="group" aria-label="片段分割与裁剪">
+        {clipCutTools.map((tool) => <Tooltip key={tool.action}
+          title={cutTarget ? tool.label : `${tool.label}：将播放头移入片段；多轨重叠时选择目标片段`}>
+          <Button type="text" size="small" aria-label={tool.label} disabled={cutDisabled}
+            onClick={() => editor.cutSelectedClip(tool.action)}
+            icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d={tool.path} />
+              {"removed" in tool && <path d={tool.removed} strokeDasharray="2 2" opacity=".5" />}
+            </svg>} />
+        </Tooltip>)}
       </div>
       </div>
       <div className="edit-transport" role="group" aria-label="工程播放">
@@ -77,25 +86,12 @@ function AudioTimeline({ editor, viewport, locked }: {
           onClick={() => { void editor.togglePlayback(); }} /></Tooltip>
         <output aria-label="工程播放位置">{formatFrames(editor.playhead)} / {formatFrames(latestEnd)}</output>
       </div>
-      <Button loading={editor.checking} disabled={unavailable || editor.checking}
-        onClick={() => { void editor.checkAudio(); }}>检查峰值</Button>
+      <div className="edit-timeline-heading">
+        <Tooltip title={timelineHelp}><Button type="text" size="small" icon={<QuestionCircleOutlined />} aria-label="时间线操作帮助" /></Tooltip>
+      </div>
     </div>
-    <div className="edit-range-toolbar" role="group" aria-label="局部试听范围">
-      <output aria-label="播放头位置">{formatFrames(editor.playhead)}</output>
-      <Button size="small" disabled={unavailable} onClick={() => setRangeStart(formatFrames(editor.playhead))}>设为起点</Button>
-      <Input aria-label="局部试听起点" value={rangeStart} disabled={locked} placeholder="mm:ss.SSS"
-        status={start === null ? "error" : undefined} onChange={(event) => setRangeStart(event.target.value)} />
-      <span>至</span>
-      <Input aria-label="局部试听终点" value={rangeEnd} disabled={locked} placeholder={formatFrames(latestEnd)}
-        status={rangeEnd.trim() && (end === null || (start !== null && end <= start) || end > latestEnd) ? "error" : undefined} onChange={(event) => setRangeEnd(event.target.value)} />
-      <Button size="small" disabled={unavailable} onClick={() => setRangeEnd(formatFrames(editor.playhead))}>设为终点</Button>
-      <Button disabled={unavailable || !rangeValid} onClick={() => { if (start !== null && end !== null) void editor.playRange(start, end); }}>试听选区</Button>
-      {editor.previewUrl && <Button onClick={editor.stopPreview}>停止试听</Button>}
-    </div>
-    {editor.analysis && <p role="status" className={editor.analysis.clippedSamples ? "edit-field-error" : "edit-quality-result"}>
-      峰值 {editor.analysis.peak === 0 ? "−∞" : (20 * Math.log10(editor.analysis.peak)).toFixed(2)} dBFS · {editor.analysis.clippedSamples
-        ? `${editor.analysis.clippedSamples} 个声道采样超出范围，请降低音量后重新检查`
-        : "未发现采样峰值削波；导出时会重新检查"}
+    {!!editor.analysis?.clippedSamples && <p role="alert" className="edit-field-error">
+      峰值 {(20 * Math.log10(editor.analysis.peak)).toFixed(2)} dBFS · {editor.analysis.clippedSamples} 个声道采样超出范围，请降低音量后重新导出
     </p>}
     <span id="edit-timeline-help" className="edit-visually-hidden">{timelineHelp}</span>
     <div className="edit-timeline-scroll" ref={gesture.scrollRef} aria-label="可滚动音频时间线" aria-describedby="edit-timeline-help" tabIndex={0}

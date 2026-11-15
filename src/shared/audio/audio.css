@@ -21,15 +21,6 @@
 .is-playing .turntable-light { background: #507b42; box-shadow: 0 0 6px #507b4255; }
 .is-playing .vinyl-disc { animation-play-state: running; }
 .listening-area .turntable { margin-bottom: 0; }
-.audio-file-info { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 12px; text-align: center; overflow-wrap: anywhere; }
-.audio-file-info > .ant-typography { max-width: 100%; font-size: 12px; }
-.audio-file-info > :first-child { font-size: 16px; line-height: 1.5; }
-.file-player-times { display: flex; justify-content: space-between; color: #6c7b63; font-size: 12px; font-variant-numeric: tabular-nums; }
-.file-player-progress .ant-slider { margin: 10px 5px 6px; }
-.file-player-controls { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 10px 0 14px; min-width: 0; }
-.file-player-controls .ant-btn { flex-shrink: 0; }
-.vinyl-play-button.ant-btn { width: 44px; height: 44px; font-size: 23px; box-shadow: none; }
-.file-player-controls .ant-slider { flex: 0 1 80px; min-width: 24px; margin: 10px 5px; }
 .audio-transport .ant-alert { margin-top: 12px; overflow-wrap: anywhere; }
 .local-import { display: flex; justify-content: center; margin-top: 12px; }
 @keyframes vinyl-spin { to { transform: rotate(360deg); } }

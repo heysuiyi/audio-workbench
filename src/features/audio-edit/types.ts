@@ -26,6 +26,7 @@ export interface TimelineClip extends EditClip { trackId: string }
 export interface TimelineTrack { id: string }
 export interface TimelineDocument { tracks: TimelineTrack[]; clips: TimelineClip[] }
 export type ClipField = "start" | "end" | "offset" | "gain" | "fadeIn" | "fadeOut";
+export type ClipCutAction = "split" | "trim-left" | "trim-right";
 export type ClipDraft = Record<ClipField, string>;
 export interface ClipErrors { range: boolean; offset: boolean; gain: boolean; collision: boolean; fade: boolean }
 export interface PreviewRange { startFrame: number; endFrame: number }
@@ -123,6 +124,7 @@ export interface AudioEditorController extends TimelineDocument {
   changeField: (id: string, field: ClipField, value: string) => void;
   removeClip: (id: string) => void;
   copyClip: (id: string) => void;
+  cutSelectedClip: (action: ClipCutAction) => void;
   beginGesture: (kind: GestureKind, id: string) => boolean;
   updateGesture: (update: GestureUpdate) => void;
   commitGesture: () => boolean;

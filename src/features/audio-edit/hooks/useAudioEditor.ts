@@ -3,13 +3,13 @@ import { errorMessage } from "../../../shared/errors/appError";
 import type { Notice } from "../../../shared/types";
 import type { AudioRecord, AudioRecordKind } from "../../history/types";
 import type {
-  AudioEditPort, AudioEditorController, AudioSource, ClipDraft, ClipField, EditClip,
+  AudioEditPort, AudioEditorController, AudioSource, ClipCutAction, ClipDraft, ClipField, EditClip,
   EditPreview, GestureKind, GestureUpdate, TimelineDocument, TimelineGesture,
   ProjectSummary, MissingSource, AudioAnalysis, PreviewRange,
 } from "../types";
 import {
   beginTimelineGesture, commitSnapshot, commitTimelineGesture, copyTimelineClip, createHistory,
-  draftForClip, evaluateDraft, hasErrors, redoTimeline, undoTimeline, updateTimelineGesture,
+  clipAtPlayhead, draftForClip, evaluateDraft, hasErrors, redoTimeline, undoTimeline, updateTimelineGesture,
   type GestureSession, type TimelineHistory, type TimelineSnapshot,
 } from "../timeline";
 
@@ -401,6 +401,30 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     commit({ document, selectedId: newId, drafts: { ...current.drafts, [newId]: draftForClip(copy) } });
   }
 
+  function cutSelectedClip(action: ClipCutAction) {
+    if (!port.available || saveLock.current || importLock.current || gestureRef.current
+      || Object.values(currentErrors()).some(hasErrors)) return;
+    const current = historyRef.current.present;
+    const position = playheadRef.current;
+    const clip = clipAtPlayhead(current.document.clips, position, current.selectedId);
+    if (!clip) return;
+    const cutFrame = clip.startFrame + position - clip.offsetFrame;
+    const leftLength = cutFrame - clip.startFrame;
+    const rightLength = clip.endFrame - cutFrame;
+    const left = { ...clip, endFrame: cutFrame,
+      fadeInFrames: Math.min(clip.fadeInFrames ?? 0, leftLength),
+      fadeOutFrames: action === "split" ? 0 : Math.min(clip.fadeOutFrames ?? 0, leftLength) };
+    const right = { ...clip, startFrame: cutFrame, offsetFrame: position,
+      fadeInFrames: action === "split" ? 0 : Math.min(clip.fadeInFrames ?? 0, rightLength),
+      fadeOutFrames: Math.min(clip.fadeOutFrames ?? 0, rightLength) };
+    if (action === "split") right.id = `clip-${++nextId.current}`;
+    const replacements = action === "split" ? [left, right] : [action === "trim-left" ? right : left];
+    const clips = current.document.clips.flatMap((item) => item.id === clip.id ? replacements : [item]);
+    const drafts = { ...current.drafts };
+    for (const replacement of replacements) drafts[replacement.id] = draftForClip(replacement);
+    commit({ document: { ...current.document, clips }, selectedId: clip.id, drafts });
+  }
+
   function beginGesture(kind: GestureKind, id: string): boolean {
     if (!port.available || saveLock.current) return false;
     const session = beginTimelineGesture(historyRef.current.present.document, sourcesRef.current,
@@ -566,6 +590,6 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     playing, initializePlayback, togglePlayback, previewSourceId, playSource: (id) => play(undefined, undefined, id),
     playRange: (start, end) => play(undefined, { startFrame: start, endFrame: end }),
     invalid: Object.values(errors).some(hasErrors), gesture, canUndo: history.past.length > 0,
-    canRedo: history.future.length > 0, importFiles, importHistory, changeField, removeClip, copyClip,
+    canRedo: history.future.length > 0, importFiles, importHistory, changeField, removeClip, copyClip, cutSelectedClip,
     beginGesture, updateGesture, commitGesture, cancelGesture, undo, redo, play, save, stopPreview };
 }

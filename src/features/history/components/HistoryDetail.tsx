@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { Spin, Typography } from "antd";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import AudioPreview from "../../../shared/audio/AudioPreview";
+import PlaybackDock from "../../../shared/audio/PlaybackDock";
 import VinylRecord from "../../../shared/audio/VinylRecord";
 import RecordNotifications from "./RecordNotifications";
 import SentenceTranscript from "./SentenceTranscript";
@@ -115,12 +116,12 @@ function HistoryDetail({
           </Typography.Text>
         </div>}
       </div>
-      <div className="speech-playback-dock history-playback-dock" ref={setTransportTarget} role="region" aria-label="播放控制">
+      <PlaybackDock className="speech-playback-dock history-playback-dock" ref={setTransportTarget} role="region" aria-label="播放控制">
         {alignment.enabled && !ready && <div className="history-alignment-control" aria-live="polite">
           <SpeechAlignmentControl key={record.id} snapshot={snapshot} loading={alignment.loading} pending={alignment.pending}
             onStart={alignment.start} onCancel={alignment.cancel} />
         </div>}
-      </div>
+      </PlaybackDock>
     </article>
   );
 }

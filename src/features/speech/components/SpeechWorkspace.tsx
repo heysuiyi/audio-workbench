@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { ArrowUpOutlined, ClearOutlined, DownOutlined, FileTextOutlined, StopOutlined } from "@ant-design/icons";
-import { Button, Input, Popover, Select, Typography } from "antd";
+import { ArrowUpOutlined, ClearOutlined, FileTextOutlined, StopOutlined } from "@ant-design/icons";
+import { Button, Input, Typography } from "antd";
 import type { SpeechDraft, SpeechGenerationMode } from "../types";
 import type { SpeechGenerationView } from "../hooks/useSpeechGeneration";
-import { EXAMPLE_SPEECH_TEXT, SPEECH_VOICE_OPTIONS } from "../defaults";
+import { EXAMPLE_SPEECH_TEXT } from "../defaults";
 import AudioPreview from "../../../shared/audio/AudioPreview";
+import PlaybackDock from "../../../shared/audio/PlaybackDock";
 import NoticeMessage from "../../../shared/components/NoticeMessage";
 import RealtimeAudioPlayer from "./RealtimeAudioPlayer";
 import SpeechServiceStatus from "./SpeechServiceStatus";
@@ -18,13 +19,12 @@ interface SpeechWorkspaceProps {
 }
 
 function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate }: SpeechWorkspaceProps) {
-  const { text, voice, style, audio } = draft;
+  const { text, audio } = draft;
   const {
     configuration, generating, generationMode, phase, generationError,
     canCancel, cancelling, cancelGeneration, playback, receivedSeconds, stopPreview,
     volume, muted, setVolume, setMuted,
   } = generation;
-  const [styleOpen, setStyleOpen] = useState(false);
   const [transportTarget, setTransportTarget] = useState<HTMLDivElement | null>(null);
   const [notificationTarget, setNotificationTarget] = useState<HTMLDivElement | null>(null);
   const livePreview = mode === "stream" && generationMode === "stream" && playback
@@ -57,7 +57,7 @@ function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate }: Spee
             />
           ) : (
             <AudioPreview
-              key={`${mode}:${audio?.url ?? "empty"}`}
+              key={audio?.url ?? "empty"}
               audio={audio}
               generating={generating}
               onPlay={stopPreview}
@@ -84,35 +84,6 @@ function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate }: Spee
             <div className="speech-actions">
               <Button type="text" shape="circle" icon={<FileTextOutlined />} aria-label="填入示例" title="填入示例"
                 disabled={generating} onClick={() => onChange({ text: EXAMPLE_SPEECH_TEXT })} />
-              <Select
-                id="speech-voice"
-                aria-label="音色"
-                variant="borderless"
-                value={voice}
-                onChange={(value) => onChange({ voice: value })}
-                options={SPEECH_VOICE_OPTIONS}
-                disabled={generating}
-                className="voice-select"
-              />
-              <Popover
-                trigger="click"
-                placement="topLeft"
-                open={styleOpen}
-                onOpenChange={setStyleOpen}
-                title={<label htmlFor="speech-style">朗读风格（可选）</label>}
-                content={<Input.TextArea
-                  id="speech-style"
-                  className="speech-style-input"
-                  value={style}
-                  onChange={(event) => onChange({ style: event.target.value })}
-                  disabled={generating}
-                  placeholder="可选，如：轻声、舒缓"
-                  autoSize={{ minRows: 3, maxRows: 6 }}
-                />}
-              >
-                <Button type="text" className="style-trigger" disabled={generating} aria-expanded={styleOpen}
-                  aria-label="朗读风格" icon={<DownOutlined />} iconPlacement="end">风格</Button>
-              </Popover>
               <Button type="text" shape="circle" className="clear-button" icon={<ClearOutlined />} aria-label="清空" title="清空"
                 disabled={generating || !text} onClick={() => onChange({ text: "" })} />
               <Button
@@ -144,7 +115,7 @@ function SpeechWorkspace({ mode, draft, generation, onChange, onGenerate }: Spee
           )}
         </div>
       </div>
-      <div className="speech-playback-dock" ref={setTransportTarget} role="region" aria-label="播放控制" />
+      <PlaybackDock className="speech-playback-dock" ref={setTransportTarget} role="region" aria-label="播放控制" />
     </div>
   );
 }

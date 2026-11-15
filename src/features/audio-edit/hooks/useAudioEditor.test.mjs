@@ -241,3 +241,87 @@ test("missing assets block save/export until exact relink remaps every affected 
     assert.equal(h.editor.clips[0].sourceId, "new-session-source");
   } finally { await h.close(); }
 });
+
+for (const action of ["split", "trim-left", "trim-right"]) {
+  test(`${action} uses source-relative frames, preserves neighbors, and supports undo/redo and saving`, async () => {
+    const original = { ...document.clips[0], fadeInFrames: 30000, fadeOutFrames: 35000 };
+    const neighbor = { ...original, id: "clip-60", offsetFrame: 40014 };
+    const initial = { tracks: document.tracks, clips: [original, neighbor] };
+    const h = await harness({ openProject: async () => ({ ...loaded(), document: structuredClone(initial) }) });
+    try {
+      await act(async () => { await h.editor.openProject("project"); });
+      await act(async () => { h.editor.selectClip(neighbor.id); h.editor.seek(20017); });
+      await act(async () => h.editor.cutSelectedClip(action));
+      const left = { ...original, endFrame: 20003, fadeInFrames: 20000,
+        fadeOutFrames: action === "split" ? 0 : 20000 };
+      const right = { ...original, id: action === "split" ? "clip-61" : original.id,
+        startFrame: 20003, offsetFrame: 20017, fadeInFrames: action === "split" ? 0 : 19997, fadeOutFrames: 19997 };
+      const expected = [...(action === "split" ? [left, right] : [action === "trim-left" ? right : left]), neighbor];
+      assert.deepEqual(h.editor.clips, expected);
+      assert.equal(h.editor.invalid, false);
+      assert.equal(h.editor.selectedId, original.id);
+      await act(async () => h.editor.undo());
+      assert.deepEqual(h.editor.clips, initial.clips);
+      assert.equal(h.editor.canUndo, false);
+      await act(async () => h.editor.redo());
+      assert.deepEqual(h.editor.clips, expected);
+      await act(async () => { await h.editor.saveProject(); });
+      assert.deepEqual(h.calls.saves[0].document, { tracks: initial.tracks, clips: expected });
+    } finally { await h.close(); }
+  });
+}
+
+test("playhead cuts reject endpoints, outside positions and invalid drafts", async () => {
+  const h = await harness();
+  try {
+    await act(async () => { await h.editor.openProject("project"); });
+    for (const position of [0, 17, 40014]) {
+      for (const action of ["split", "trim-left", "trim-right"]) {
+        await act(async () => { h.editor.seek(position); h.editor.cutSelectedClip(action); });
+        assert.deepEqual(h.editor.clips, document.clips);
+        assert.equal(h.editor.canUndo, false);
+      }
+    }
+    await act(async () => { h.editor.changeField("clip-50", "gain", "invalid"); h.editor.seek(100); });
+    for (const action of ["split", "trim-left", "trim-right"]) {
+      await act(async () => h.editor.cutSelectedClip(action));
+      assert.deepEqual(h.editor.clips, document.clips);
+      assert.equal(h.editor.drafts["clip-50"].gain, "invalid");
+    }
+    await act(async () => h.editor.undo());
+    assert.equal(h.editor.canUndo, false);
+    await act(async () => { h.editor.seek(18); h.editor.cutSelectedClip("split"); });
+    assert.equal(h.editor.clips[0].endFrame - h.editor.clips[0].startFrame, 1);
+    assert.equal(h.editor.clips[1].startFrame, 4);
+    assert.equal(h.editor.invalid, false);
+  } finally { await h.close(); }
+});
+
+test("playhead targeting cuts a unique clip without selection and requires disambiguation across tracks", async () => {
+  const other = { ...document.clips[0], id: "clip-60", trackId: "track-31" };
+  const h = await harness({ openProject: async (id) => ({ ...loaded(),
+    document: id === "multiple" ? { tracks: [...document.tracks, { id: "track-31" }],
+      clips: [...document.clips, other] } : structuredClone(document) }) });
+  try {
+    await act(async () => { await h.editor.openProject("single"); });
+    assert.equal(h.editor.selectedId, null);
+    await act(async () => { h.editor.seek(100); h.editor.cutSelectedClip("split"); });
+    assert.equal(h.editor.clips[0].endFrame, 86);
+    assert.equal(h.editor.clips[1].offsetFrame, 100);
+    await act(async () => h.editor.undo());
+    assert.deepEqual(h.editor.clips, document.clips);
+    assert.equal(h.editor.selectedId, null);
+    await act(async () => { await h.editor.openProject("multiple"); });
+    for (const action of ["split", "trim-left", "trim-right"]) {
+      await act(async () => { h.editor.seek(100); h.editor.cutSelectedClip(action); });
+      assert.deepEqual(h.editor.clips, [...document.clips, other]);
+      assert.equal(h.editor.canUndo, false);
+    }
+    await act(async () => { h.editor.selectClip(other.id); h.editor.cutSelectedClip("trim-left"); });
+    assert.deepEqual(h.editor.clips[0], document.clips[0]);
+    assert.equal(h.editor.clips[1].startFrame, 86);
+    assert.equal(h.editor.clips[1].offsetFrame, 100);
+    await act(async () => h.editor.undo());
+    assert.deepEqual(h.editor.clips, [...document.clips, other]);
+  } finally { await h.close(); }
+});

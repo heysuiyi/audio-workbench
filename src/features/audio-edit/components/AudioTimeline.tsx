@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
-import { MinusOutlined, CaretRightOutlined, PauseOutlined, StepBackwardOutlined, PlusOutlined, QuestionCircleOutlined, RedoOutlined, UndoOutlined } from "@ant-design/icons";
+import { CaretRightOutlined, PauseOutlined, StepBackwardOutlined, QuestionCircleOutlined, RedoOutlined, UndoOutlined } from "@ant-design/icons";
 import { Button, Tooltip } from "antd";
 import type { AudioEditorController } from "../types";
 import { SAMPLE_RATE } from "../types";
@@ -16,7 +16,7 @@ function AudioTimeline({ editor, viewport, locked }: {
   locked: boolean;
 }) {
   const [clipMenuId, setClipMenuId] = useState<string | null>(null);
-  const { gesture, pixelsPerSecond, viewportWidth, latestEnd, scale, candidate, width, tracks, rowHeight, timelineHeight, scrollLeft, ticks, zoom, onScroll } = viewport;
+  const { gesture, viewportWidth, latestEnd, scale, candidate, width, tracks, rowHeight, timelineHeight, scrollLeft, ticks, onScroll } = viewport;
   const clipProps = { editor, gesture, scale, locked, clipMenuId, setClipMenuId };
   const seekDisabled = locked || !editor.desktop;
   function seekPointer(event: PointerEvent<HTMLDivElement>) {
@@ -70,14 +70,6 @@ function AudioTimeline({ editor, viewport, locked }: {
           loading={editor.rendering} disabled={!editor.desktop || locked || editor.invalid || editor.rendering || !editor.clips.length}
           onClick={() => { void editor.togglePlayback(); }} /></Tooltip>
         <output aria-label="工程播放位置">{formatFrames(editor.playhead)} / {formatFrames(latestEnd)}</output>
-      </div>
-      <div className="edit-tool-group edit-tool-zoom" role="group" aria-label="时间线视图">
-        <span className="edit-tool-label">缩放</span>
-        <Button type="text" size="small" icon={<MinusOutlined />} aria-label="缩小时间线" disabled={gesture.dragging || pixelsPerSecond <= 8} onClick={() => zoom(pixelsPerSecond / 1.25)} />
-        <label className="edit-zoom"><input type="range" min="8" max="640" step="1" value={pixelsPerSecond} disabled={gesture.dragging}
-          aria-label="时间线缩放" aria-valuetext={`${Math.round(pixelsPerSecond)} 像素每秒`} onChange={(event) => zoom(Number(event.target.value))} /></label>
-        <Button type="text" size="small" icon={<PlusOutlined />} aria-label="放大时间线" disabled={gesture.dragging || pixelsPerSecond >= 640} onClick={() => zoom(pixelsPerSecond * 1.25)} />
-        <output className="edit-zoom-value" aria-label="当前缩放比例">{Math.round(pixelsPerSecond / 80 * 100)}%</output>
       </div>
     </div>
     <span id="edit-timeline-help" className="edit-visually-hidden">{timelineHelp}</span>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Input, Select, Space, Spin, Tooltip } from "antd";
+import { Alert, Button, Input, Select, Space, Spin } from "antd";
 import { SaveOutlined } from "@ant-design/icons";
 import type { AudioRecord } from "../../history/types";
 import type { AudioEditorController } from "../types";
@@ -57,8 +57,8 @@ function AudioEditor({ editor, speechRecords, editRecords, onPlay }: Props) {
           disabled={!editor.desktop || locked || editor.importing || editor.invalid || !editor.clips.length}
           onClick={() => { void editor.save(); }}>导出音频</Button>
       </Space></div>
-      <p role="status" aria-live="polite">{editor.projectStatus}</p>
-      <Tooltip title="素材随工程托管。新建或切换前会自动保存；自动保存间隔 1.5 秒，未完成写入的改动可能丢失。"><span className="edit-project-help" tabIndex={0}>自动保存说明</span></Tooltip>
+      {editor.projectStatus.includes("失败") && !editor.missingSources.length &&
+        <Alert type="error" showIcon title={editor.projectStatus} />}
       {editor.missingSources.length > 0 && <Alert type="error" showIcon title="工程素材丢失或内容校验失败"
         description={<ul>{editor.missingSources.map((source) => <li key={source.assetId}>{source.name} <Button size="small"
           disabled={locked || editor.importing} onClick={() => { void editor.relinkSource(source.assetId); }}>重新定位原文件</Button></li>)}</ul>} />}

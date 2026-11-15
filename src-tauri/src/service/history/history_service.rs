@@ -301,17 +301,10 @@ fn epoch_millis(time: SystemTime) -> AppResult<i64> {
 }
 
 fn speech_title(text: &str) -> String {
-    let sentence = super::sentences::split_sentences(text)
-        .into_iter().find(|s| s.chars().any(char::is_alphanumeric))
-        .unwrap_or_default();
+    let sentence = text.split(['。', '！', '？', '!', '?']).next().unwrap_or_default();
     let normalized = sentence.split_whitespace().collect::<Vec<_>>().join(" ");
-    let title = normalized.trim_end_matches(['。', '.']);
-    if title.is_empty() { return "未命名配音".to_owned(); }
-    if title.chars().count() > 32 {
-        title.chars().take(31).chain(std::iter::once('…')).collect()
-    } else {
-        title.to_owned()
-    }
+    if normalized.is_empty() { return "未命名音频".to_owned(); }
+    normalized.chars().take(20).collect()
 }
 
 #[cfg(test)]
@@ -320,11 +313,16 @@ mod title_tests {
     #[test]
     fn first_sentence_titles_preserve_full_transcript() {
         assert_eq!(speech_title("第一句。第二句！"), "第一句");
-        assert_eq!(speech_title("Dr. Smith is here. Next."), "Dr. Smith is here");
-        assert_eq!(speech_title("！？\n第一句！"), "第一句！");
-        assert_eq!(speech_title(" \n"), "未命名配音");
+        assert_eq!(speech_title("你好，欢迎收听。下面开始"), "你好，欢迎收听");
+        for punctuation in ['。', '！', '？', '!', '?'] {
+            assert_eq!(speech_title(&format!("你好，欢迎收听{punctuation}下面开始")), "你好，欢迎收听");
+        }
+        assert_eq!(speech_title("！？\n第一句！"), "未命名音频");
+        assert_eq!(speech_title(" \n"), "未命名音频");
+        assert_eq!(speech_title("v1.2, hello"), "v1.2, hello");
         let text = "字".repeat(33);
-        assert_eq!(speech_title(&text), format!("{}…", "字".repeat(31)));
+        assert_eq!(speech_title(&text), "字".repeat(20));
+        assert_eq!(speech_title(&"🎵".repeat(21)), "🎵".repeat(20));
         assert_eq!(super::super::sentences::split_sentences(&text), vec![text]);
         let directory = tempfile::tempdir().unwrap();
         let history = test_history(directory.path().to_owned()).unwrap();

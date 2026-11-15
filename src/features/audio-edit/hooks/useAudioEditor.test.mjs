@@ -22,6 +22,78 @@ const document = { tracks: [{ id: "track-30" }], clips: [{ id: "clip-50", trackI
 const loaded = () => ({ id: crypto.randomUUID(), name: "恢复的工程", document: structuredClone(document),
   sources: [source], missing: [], recovered: true, warnings: [] });
 
+function media() {
+  return { currentTime: 0, readyState: 1, paused: true, ended: false,
+    async play() { this.paused = false; }, pause() { this.paused = true; },
+    removeAttribute() {}, load() {} };
+}
+
+test("project transport seeks exact frames, initializes native media and resumes without rerendering", async () => {
+  let renders = 0;
+  const h = await harness({ renderPreview: async () => { renders++; return { previewId: "p", path: "p.wav", clipped: false }; } });
+  try {
+    await act(async () => h.editor.openProject("p"));
+    await act(async () => { h.editor.seek(17001); await h.editor.togglePlayback(); });
+    const audio = media(); h.editor.audioRef.current = audio;
+    await act(async () => h.editor.initializePlayback());
+    assert.equal(audio.currentTime, 17001 / 48000);
+    await act(async () => { await audio.play(); h.editor.syncPlayback(); });
+    assert.equal(h.editor.playing, true);
+    audio.currentTime = 0.5;
+    await act(async () => h.editor.syncPlayback());
+    assert.equal(h.editor.playhead, 24000);
+    await act(async () => h.editor.togglePlayback());
+    assert.equal(audio.paused, true);
+    assert.equal(h.editor.playing, false);
+    await act(async () => h.editor.togglePlayback());
+    assert.equal(audio.paused, false);
+    assert.equal(renders, 1);
+    await act(async () => h.editor.seek(Number.NaN));
+    assert.equal(h.editor.playhead, 24000);
+    await act(async () => h.editor.seek(999999));
+    assert.equal(h.editor.playhead, 40014);
+    assert.equal(audio.currentTime, 40014 / 48000);
+    await act(async () => h.editor.togglePlayback()); // pause
+    await act(async () => h.editor.togglePlayback()); // replay from start
+    assert.equal(audio.currentTime, 0);
+    await act(async () => h.editor.changeField("clip-50", "gain", "0.25"));
+    assert.equal(h.editor.previewUrl, null);
+    assert.equal(h.editor.playing, false);
+  } finally { await h.close(); }
+});
+
+test("source audition needs no timeline clips and never moves the project playhead", async () => {
+  let clips;
+  const h = await harness({ renderPreview: async (request) => { clips = request; return { previewId: "s", path: "s.wav", clipped: false }; } });
+  try {
+    await act(async () => h.editor.importFiles());
+    await act(async () => h.editor.playSource(source.id));
+    assert.equal(h.editor.clips.length, 0);
+    assert.equal(clips[0].endFrame, source.frames);
+    assert.equal(h.editor.previewSourceId, source.id);
+    const audio = media(); audio.currentTime = 0.5; audio.paused = false; h.editor.audioRef.current = audio;
+    await act(async () => { h.editor.initializePlayback(); h.editor.syncPlayback(); });
+    assert.equal(audio.currentTime, 0.5);
+    assert.equal(h.editor.playhead, 0);
+    assert.equal(h.editor.playing, false);
+    await act(async () => h.editor.stopPreview());
+    assert.equal(h.editor.previewSourceId, null);
+  } finally { await h.close(); }
+});
+
+test("export preserves the editable project and session undo history", async () => {
+  const h = await harness({ save: async () => ({ record: { id: "export" }, clipped: false }), exportAudio: async () => "out.wav" });
+  try {
+    await act(async () => h.editor.openProject("p"));
+    await act(async () => h.editor.changeField("clip-50", "gain", "0.25"));
+    await act(async () => h.editor.save());
+    assert.equal(h.editor.clips[0].gain, 0.25);
+    assert.equal(h.editor.canUndo, true);
+    await act(async () => h.editor.undo());
+    assert.equal(h.editor.clips[0].gain, 0.6);
+  } finally { await h.close(); }
+});
+
 async function harness(overrides = {}) {
   const calls = { saves: [], releases: [] };
   let editor;

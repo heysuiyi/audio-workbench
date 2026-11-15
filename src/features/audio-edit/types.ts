@@ -104,6 +104,14 @@ export interface AudioEditorController extends TimelineDocument {
   notice: Notice | null;
   importErrors: string[];
   audioRef: { current: HTMLAudioElement | null };
+  playhead: number;
+  playing: boolean;
+  seek: (frame: number) => void;
+  syncPlayback: () => void;
+  initializePlayback: () => void;
+  togglePlayback: () => Promise<void>;
+  previewSourceId: string | null;
+  playSource: (id: string) => Promise<void>;
   drafts: Record<string, ClipDraft>;
   errors: Record<string, ClipErrors>;
   invalid: boolean;
@@ -124,9 +132,6 @@ export interface AudioEditorController extends TimelineDocument {
   play: (id?: string) => Promise<void>;
   save: () => Promise<void>;
   stopPreview: () => void;
-  playhead: number;
-  seek: (frame: number) => void;
-  syncPlayback: () => void;
   playRange: (start: number, end: number) => Promise<void>;
   analysis: AudioAnalysis | null;
   checking: boolean;

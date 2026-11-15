@@ -1,5 +1,7 @@
 # AUD-13 review
 
+Follow-up UI refinements: remove the redundant zoom controls, ordinary autosave status and help entry; keep Ctrl+wheel zoom and autosave, with failures still surfaced. Center the playhead triangle and line on the same 50% axis, extend the line through the visible timeline, and use the standard system horizontal-resize cursor (`ew-resize`), without changing cursor color. Browser verification of the real component with two mock tracks confirmed equal centers/colors, a 495.6 px timeline filled to its bottom, and dragging the line below the tracks from 2 s to 4.003 s. The CSS-only follow-up passed the frontend build and diff check; native cursor rendering was not separately checked on Windows.
+
 Based on master `697b0c1` and the three-pane reference attached to AUD-13.
 
 - Keep global navigation and history sidebar; use project controls above a compact material/inspector row and timeline.

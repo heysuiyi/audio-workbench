@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { MinusOutlined, CaretRightOutlined, PauseOutlined, StepBackwardOutlined, PlusOutlined, QuestionCircleOutlined, RedoOutlined, UndoOutlined } from "@ant-design/icons";
 import { Button, Tooltip } from "antd";
 import type { AudioEditorController } from "../types";
@@ -18,6 +18,35 @@ function AudioTimeline({ editor, viewport, locked }: {
   const [clipMenuId, setClipMenuId] = useState<string | null>(null);
   const { gesture, pixelsPerSecond, viewportWidth, latestEnd, scale, candidate, width, tracks, rowHeight, timelineHeight, scrollLeft, ticks, zoom, onScroll } = viewport;
   const clipProps = { editor, gesture, scale, locked, clipMenuId, setClipMenuId };
+  const seekDisabled = locked || !editor.desktop;
+  function seekPointer(event: PointerEvent<HTMLDivElement>) {
+    if (seekDisabled) return;
+    const timeline = event.currentTarget.parentElement;
+    if (timeline) editor.seek(Math.round((event.clientX - timeline.getBoundingClientRect().left) / scale));
+  }
+  function beginSeek(event: PointerEvent<HTMLDivElement>) {
+    if (seekDisabled || event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    seekPointer(event);
+  }
+  function moveSeek(event: PointerEvent<HTMLDivElement>) {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) seekPointer(event);
+  }
+  function endSeek(event: PointerEvent<HTMLDivElement>) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    if (event.type !== "pointercancel") seekPointer(event);
+    event.currentTarget.releasePointerCapture(event.pointerId);
+  }
+  function seekKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (seekDisabled || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    editor.seek(event.key === "Home" ? 0 : event.key === "End" ? latestEnd :
+      editor.playhead + (event.key === "ArrowLeft" ? -1 : 1) * SAMPLE_RATE * (event.shiftKey ? 1 : 0.01));
+  }
+  const seekEvents = { onPointerDown: beginSeek, onPointerMove: moveSeek, onPointerUp: endSeek,
+    onPointerCancel: endSeek, onKeyDown: seekKey };
 
   return <section className="edit-timeline-section" aria-labelledby="edit-timeline-title">
     <div className="edit-timeline-toolbar" role="toolbar" aria-label="音频编辑工具栏">
@@ -57,14 +86,9 @@ function AudioTimeline({ editor, viewport, locked }: {
       <div className="edit-timeline" style={{ width, height: timelineHeight }}>
         <div className="edit-timeline-ruler" role="slider" tabIndex={0} aria-label="播放头定位"
           aria-valuemin={0} aria-valuemax={latestEnd} aria-valuenow={editor.playhead} aria-valuetext={formatFrames(editor.playhead)}
-          aria-disabled={locked || !editor.desktop}
-          onClick={(event) => { if (!locked && editor.desktop) editor.seek(Math.round((event.clientX - event.currentTarget.getBoundingClientRect().left) / scale)); }}
-          onKeyDown={(event) => {
-            if (locked || !editor.desktop || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-            event.preventDefault();
-            editor.seek(event.key === "Home" ? 0 : event.key === "End" ? latestEnd :
-              editor.playhead + (event.key === "ArrowLeft" ? -1 : 1) * SAMPLE_RATE * (event.shiftKey ? 1 : 0.01));
-          }}>{ticks.map((tick) => <span key={tick} style={{ left: tick * scale }}>{formatFrames(Math.round(tick))}</span>)}</div>
+          aria-disabled={seekDisabled} {...seekEvents}>
+          {ticks.map((tick) => <span key={tick} style={{ left: tick * scale }}>{formatFrames(Math.round(tick))}</span>)}
+        </div>
         {tracks.map((track, index) => {
           const prospective = !editor.tracks.some((committed) => committed.id === track.id);
           return <div key={track.id} className={`edit-timeline-row${prospective ? " is-prospective" : ""}`} style={{ top: TIMELINE_RULER_HEIGHT + index * rowHeight, height: rowHeight }}>
@@ -84,7 +108,10 @@ function AudioTimeline({ editor, viewport, locked }: {
             <span>将素材拖到这里，创建第一条轨道</span>
           </div>}
         {gesture.overTimeline && editor.gesture?.snapFrame != null && <div className="edit-snap-line" aria-hidden="true" style={{ left: editor.gesture.snapFrame * scale }} />}
-        <div className="edit-playhead" aria-hidden="true" style={{ left: editor.playhead * scale }} />
+        <div className="edit-playhead" role="slider" tabIndex={0} aria-label="拖动播放头"
+          aria-valuemin={0} aria-valuemax={latestEnd} aria-valuenow={editor.playhead}
+          aria-valuetext={formatFrames(editor.playhead)} aria-disabled={seekDisabled}
+          title="左右拖动播放头" style={{ left: editor.playhead * scale }} {...seekEvents} />
       </div>
     </div>
     <div className={`edit-gesture-status${editor.gesture && (!editor.gesture.valid || !gesture.overTimeline) ? " is-invalid" : ""}`} role="status" aria-live="polite">

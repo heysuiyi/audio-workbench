@@ -3,7 +3,7 @@
 Based on master `697b0c1` and the three-pane reference attached to AUD-13.
 
 - Keep global navigation and history sidebar; use project controls above a compact material/inspector row and timeline.
-- Put project play/pause, return to start, position and duration in the timeline toolbar. The media element has no second progress bar. Click the ruler, use Home/End or Left/Right (10 ms, Shift 1 s) to seek.
+- Put project play/pause, return to start, position and duration in the timeline toolbar. The media element has no second progress bar. Click/drag the ruler or drag the red playhead horizontally; use Home/End or Left/Right (10 ms, Shift 1 s) to seek. A 13 px hit area and pointer capture keep mouse/touch dragging active outside the line, with positions clamped to project bounds.
 - Keep positions as integer 48 kHz frames. Native media time drives the pointer; pausing/resuming reuses the same render. Editing invalidates old preview audio. Source and selected-clip auditions do not change the project pointer; material audition is available before insertion.
 - Generate new speech names from text before the first `。！？!?`, normalize whitespace, take at most 20 Unicode scalar values, and use `未命名音频` if empty. Commas and periods are not boundaries. Streaming and ordinary generation share this function. Existing records and local import names are unchanged; existing rename keeps the ID.
 - Reuse AUD-7 project persistence and current import/drag/Enter/undo/export paths. Export retains the editable document and session undo. Single-sentence regeneration/replacement remains AUD-8; no replacement feature is claimed here.
@@ -15,6 +15,7 @@ Based on master `697b0c1` and the three-pane reference attached to AUD-13.
 - `cargo test --lib`: 101 passed, 1 ignored (existing child-process entry called by its parent test). Includes ordinary/streamed title equality, all five sentence terminators, 20-character limit, Unicode, empty first sentence, existing rename identity and three-track cold reopen/export regression.
 - `npm run build` and Windows debug Tauri build without installer passed; `git diff --check` passed.
 - Browser 1280×720 empty-project layout checked against the attached reference: project row, material/inspector row, timeline transport; no native project progress bar.
+- Additional user request: actual browser pointer drags against the real AudioTimeline component in a temporary fixture (mock controller, 10-second duration): right from 1 s to 4.002 s, left to 2.002 s, and outside the left boundary to exactly 0 s; both accessible slider values and toolbar position updated. This verifies UI dragging, not native audible seek.
 
 ## Remaining review and limits
 

@@ -174,9 +174,12 @@
 .edit-transport output { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .edit-playback-media { display: contents; }
 .edit-playback-media audio { display: none; }
-.edit-playhead { position: absolute; top: 0; bottom: 0; z-index: 7; width: 1px; background: #ba5555; pointer-events: none; }
-.edit-playhead::before { content: ""; position: absolute; top: 0; left: -4px; border-top: 7px solid #ba5555; border-inline: 4px solid transparent; }
-.edit-timeline-ruler { cursor: crosshair; }
+.edit-playhead { position: absolute; top: 0; bottom: 0; z-index: 7; width: 13px; transform: translateX(-50%); cursor: ew-resize; touch-action: none; }
+.edit-playhead::after { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; width: 1px; background: #ba5555; pointer-events: none; }
+.edit-playhead::before { content: ""; position: absolute; top: 0; left: 2px; border-top: 7px solid #ba5555; border-inline: 4px solid transparent; pointer-events: none; }
+.edit-playhead:focus-visible { outline: 2px solid #7f9d72; outline-offset: 1px; }
+.edit-playhead[aria-disabled="true"] { cursor: default; }
+.edit-timeline-ruler { cursor: crosshair; touch-action: none; }
 .edit-timeline-ruler:focus-visible { outline: 2px solid #7f9d72; outline-offset: -2px; }
 @media (min-width: 1101px) and (min-height: 650px) {
   .edit-studio-top { flex-basis: clamp(170px, 28dvh, 260px); }

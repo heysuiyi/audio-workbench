@@ -43,17 +43,19 @@ export function clipErrors(
     offset: !frame(clip.offsetFrame) || !Number.isSafeInteger(clipEnd(clip))
       || clipEnd(clip) > MAX_OUTPUT_FRAMES || !document.tracks.some((track) => track.id === clip.trackId),
     gain: !Number.isFinite(clip.gain) || clip.gain < 0 || clip.gain > 2,
+    fade: [clip.fadeInFrames ?? 0, clip.fadeOutFrames ?? 0].some((value) => !frame(value) || value > clip.endFrame - clip.startFrame),
     collision: document.clips.some((other) => clipsOverlap(clip, other)),
   };
 }
 
 export function hasErrors(errors: ClipErrors): boolean {
-  return errors.range || errors.offset || errors.gain || errors.collision;
+  return errors.range || errors.offset || errors.gain || errors.collision || errors.fade;
 }
 
 export function draftForClip(clip: TimelineClip): ClipDraft {
   return { start: formatFrames(clip.startFrame), end: formatFrames(clip.endFrame),
-    offset: formatFrames(clip.offsetFrame), gain: String(clip.gain) };
+    offset: formatFrames(clip.offsetFrame), gain: String(clip.gain),
+    fadeIn: formatFrames(clip.fadeInFrames ?? 0), fadeOut: formatFrames(clip.fadeOutFrames ?? 0) };
 }
 
 /** Unchanged display strings preserve exact, potentially sub-millisecond frame positions. */
@@ -67,8 +69,10 @@ export function evaluateDraft(
   const end = time("end", clip.endFrame);
   const offset = time("offset", clip.offsetFrame);
   const gain = /^\s*(?:\d+(?:\.\d+)?|\.\d+)\s*$/.test(draft.gain) ? Number(draft.gain) : NaN;
+  const fade = (field: "fadeIn" | "fadeOut", value: number | undefined) =>
+    draft[field] === canonical[field] ? value ?? 0 : parseFrameTime(draft[field]) ?? NaN;
   const candidate = { ...clip, startFrame: start ?? NaN, endFrame: end ?? NaN,
-    offsetFrame: offset ?? NaN, gain };
+    offsetFrame: offset ?? NaN, gain, fadeInFrames: fade("fadeIn", clip.fadeInFrames), fadeOutFrames: fade("fadeOut", clip.fadeOutFrames) };
   return { clip: candidate, errors: clipErrors(candidate, source, document) };
 }
 
@@ -185,6 +189,10 @@ export function updateTimelineGesture(session: GestureSession, update: GestureUp
     const bounded = Math.max(minimum, Math.min(maximum, proposed));
     candidate.endFrame += bounded;
     snapFrame = bounded === proposed ? snapped.edge : null;
+  }
+  if (kind === "trim-start" || kind === "trim-end") {
+    if (candidate.fadeInFrames !== undefined) candidate.fadeInFrames = Math.min(candidate.fadeInFrames, candidate.endFrame - candidate.startFrame);
+    if (candidate.fadeOutFrames !== undefined) candidate.fadeOutFrames = Math.min(candidate.fadeOutFrames, candidate.endFrame - candidate.startFrame);
   }
   const errors = clipErrors(candidate, source, { tracks, clips: peers });
   const error = errors.collision ? "同一轨道的片段不能重叠。" : hasErrors(errors) ? "片段超出素材或 WAV 输出范围。" : null;

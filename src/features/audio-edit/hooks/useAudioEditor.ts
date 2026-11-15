@@ -5,7 +5,7 @@ import type { AudioRecord, AudioRecordKind } from "../../history/types";
 import type {
   AudioEditPort, AudioEditorController, AudioSource, ClipDraft, ClipField, EditClip,
   EditPreview, GestureKind, GestureUpdate, TimelineDocument, TimelineGesture,
-  ProjectSummary, MissingSource,
+  ProjectSummary, MissingSource, AudioAnalysis, PreviewRange,
 } from "../types";
 import {
   beginTimelineGesture, commitSnapshot, commitTimelineGesture, copyTimelineClip, createHistory,
@@ -24,6 +24,11 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
   const [importing, setImporting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [rendering, setRendering] = useState(false);
+  const [playhead, setPlayhead] = useState(0);
+  const previewRange = useRef<PreviewRange | null>(null);
+  const [analysis, setAnalysis] = useState<AudioAnalysis | null>(null);
+  const [checking, setChecking] = useState(false);
+  const analysisRevision = useRef(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [importErrors, setImportErrors] = useState<string[]>([]);
@@ -106,7 +111,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     const generation = lifetime.current;
     saveLock.current = true;
     setProjectBusy(true);
-    cancelGesture(); stopPreview();
+    cancelGesture(); stopPreview(); invalidateAnalysis();
     try {
       const loaded = id ? await port.openProject(id) : null;
       if (!mounted.current || generation !== lifetime.current) {
@@ -123,6 +128,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       nextId.current = Math.max(0, ...[...document.clips, ...document.tracks]
         .map((item) => Number(/(?:clip|track)-(\d+)$/.exec(item.id)?.[1] ?? 0)));
       projectId.current = loaded?.id ?? crypto.randomUUID();
+      setPlayhead(0);
       projectNameRef.current = loaded?.name ?? "未命名工程";
       setProjectNameState(projectNameRef.current);
       missingRef.current = loaded?.missing ?? [];
@@ -181,7 +187,33 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     }
     if (previewRef.current) releasePreview(previewRef.current.previewId);
     previewRef.current = null;
+    previewRange.current = null;
     if (mounted.current) { setPreviewUrl(null); setRendering(false); }
+  }
+
+  function invalidateAnalysis() {
+    analysisRevision.current += 1;
+    setAnalysis(null); setChecking(false);
+  }
+
+  function seek(frame: number) {
+    if (!Number.isSafeInteger(frame) || frame < 0 || saveLock.current) return;
+    const end = historyRef.current.present.document.clips.reduce((last, c) => Math.max(last, c.offsetFrame + c.endFrame - c.startFrame), 0);
+    const next = Math.min(frame, end);
+    const range = previewRange.current;
+    const audio = audioRef.current;
+    if (range && audio && audio.readyState >= 1 && next >= range.startFrame && next < range.endFrame) {
+      audio.currentTime = (next - range.startFrame) / 48000;
+    } else stopPreview();
+    setPlayhead(next);
+  }
+
+  function syncPlayback() {
+    const range = previewRange.current;
+    const audio = audioRef.current;
+    if (!range || !audio || !Number.isFinite(audio.currentTime)) return;
+    const next = Math.min(range.endFrame, range.startFrame + Math.round(audio.currentTime * 48000));
+    setPlayhead(next);
   }
 
   useEffect(() => {
@@ -214,7 +246,11 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
   }, []);
 
   function publish(next: TimelineHistory) {
-    if (next.present.document !== historyRef.current.present.document) markDirty();
+    if (next.present.document !== historyRef.current.present.document) {
+      markDirty();
+      const end = next.present.document.clips.reduce((last, c) => Math.max(last, c.offsetFrame + c.endFrame - c.startFrame), 0);
+      setPlayhead((position) => Math.min(position, end));
+    }
     historyRef.current = next;
     setHistory(next);
   }
@@ -228,6 +264,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
   function commit(next: TimelineSnapshot) {
     cancelGesture();
     stopPreview();
+    invalidateAnalysis();
     setNotice(null);
     publish(commitSnapshot(historyRef.current, next));
   }
@@ -360,18 +397,20 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     if (candidate.startFrame !== original.startFrame) draft.start = canonical.start;
     if (candidate.endFrame !== original.endFrame) draft.end = canonical.end;
     if (candidate.offsetFrame !== original.offsetFrame) draft.offset = canonical.offset;
+    if (candidate.fadeInFrames !== original.fadeInFrames) draft.fadeIn = canonical.fadeIn;
+    if (candidate.fadeOutFrames !== original.fadeOutFrames) draft.fadeOut = canonical.fadeOut;
     commit({ document, selectedId: candidate.id, drafts: { ...current.drafts, [candidate.id]: draft } });
     return true;
   }
 
   function undo() {
     if (!port.available || saveLock.current || !historyRef.current.past.length) return;
-    cancelGesture(); stopPreview(); setNotice(null);
+    cancelGesture(); stopPreview(); invalidateAnalysis(); setNotice(null);
     publish(undoTimeline(historyRef.current));
   }
   function redo() {
     if (!port.available || saveLock.current || !historyRef.current.future.length) return;
-    cancelGesture(); stopPreview(); setNotice(null);
+    cancelGesture(); stopPreview(); invalidateAnalysis(); setNotice(null);
     publish(redoTimeline(historyRef.current));
   }
 
@@ -381,12 +420,12 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
         sourcesRef.current.find((source) => source.id === clip.sourceId), snapshot.document).errors]));
   }
   function renderClips(document: TimelineDocument): EditClip[] {
-    return document.clips.map(({ id, sourceId, startFrame, endFrame, offsetFrame, gain }) =>
-      ({ id, sourceId, startFrame, endFrame, offsetFrame, gain }))
+    return document.clips.map(({ id, sourceId, startFrame, endFrame, offsetFrame, gain, fadeInFrames, fadeOutFrames }) =>
+      ({ id, sourceId, startFrame, endFrame, offsetFrame, gain, fadeInFrames: fadeInFrames ?? 0, fadeOutFrames: fadeOutFrames ?? 0 }))
       .sort((a, b) => a.offsetFrame - b.offsetFrame);
   }
 
-  async function play(id?: string) {
+  async function play(id?: string, requestedRange?: PreviewRange) {
     const current = historyRef.current.present;
     if (!port.available || saveLock.current || !current.document.clips.length
       || Object.values(currentErrors()).some(hasErrors)) return;
@@ -394,11 +433,17 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     const request = revision.current;
     const generation = lifetime.current;
     const all = renderClips(current.document);
-    const selected = id ? all.filter((clip) => clip.id === id).map((clip) => ({ ...clip, offsetFrame: 0 })) : all;
+    const selected = id ? all.filter((clip) => clip.id === id) : all;
     if (!selected.length) return;
+    const end = selected.reduce((last, c) => Math.max(last, c.offsetFrame + c.endFrame - c.startFrame), 0);
+    const range = requestedRange ?? { startFrame: id ? selected[0].offsetFrame : 0, endFrame: end };
+    if (!Number.isSafeInteger(range.startFrame) || !Number.isSafeInteger(range.endFrame)
+      || range.startFrame < 0 || range.startFrame >= range.endFrame || range.endFrame > end) {
+      setNotice({ type: "error", message: "试听范围须在时间线内且起点早于终点。" }); return;
+    }
     setRendering(true);
     try {
-      const result = await port.renderPreview(selected);
+      const result = await port.renderPreview(selected, range);
       if (!mounted.current || generation !== lifetime.current || request !== revision.current) {
         releasePreview(result.previewId); return;
       }
@@ -406,6 +451,8 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       let url: string;
       try { url = port.fileUrl(result.path); } catch (error) { releasePreview(result.previewId); throw error; }
       previewRef.current = result;
+      previewRange.current = range;
+      setPlayhead(range.startFrame);
       setPreviewUrl(url);
       if (result.clipped) setNotice({ type: "error", message: "试听发生削波，请降低片段音量后重新试听或保存。" });
     } catch (error) {
@@ -416,15 +463,40 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     }
   }
 
+  async function checkAudio() {
+    const current = historyRef.current.present;
+    if (!port.available || saveLock.current || !current.document.clips.length || Object.values(currentErrors()).some(hasErrors)) return;
+    const request = ++analysisRevision.current;
+    const generation = lifetime.current;
+    setChecking(true); setAnalysis(null);
+    try {
+      const result = await port.analyze(renderClips(current.document));
+      if (mounted.current && generation === lifetime.current && request === analysisRevision.current) setAnalysis(result);
+    } catch (error) {
+      if (mounted.current && generation === lifetime.current && request === analysisRevision.current)
+        setNotice({ type: "error", message: `峰值检查失败：${errorMessage(error)}` });
+    } finally {
+      if (mounted.current && generation === lifetime.current && request === analysisRevision.current) setChecking(false);
+    }
+  }
+
   async function save() {
     const current = historyRef.current.present;
     if (!port.available || saveLock.current || importLock.current || !current.document.clips.length
       || Object.values(currentErrors()).some(hasErrors)) return;
     saveLock.current = true;
     setSaving(true); cancelGesture(); stopPreview(); setNotice(null);
+    invalidateAnalysis();
     const generation = lifetime.current;
     try {
-      const result = await port.save(renderClips(current.document));
+      const clips = renderClips(current.document);
+      const checked = await port.analyze(clips);
+      if (!mounted.current || generation !== lifetime.current) return;
+      setAnalysis(checked);
+      if (checked.clippedSamples > 0) {
+        setNotice({ type: "error", message: "导出前检查发现削波风险，请降低片段音量并重新检查后导出。" }); return;
+      }
+      const result = await port.save(clips);
       if (!mounted.current || generation !== lifetime.current) return;
       savedCallback.current(result.record);
       const destination = await port.exportAudio(result.record.id);
@@ -447,6 +519,8 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     newProject: () => switchProject(), openProject: (id) => switchProject(id),
     saveProject: async () => { await persistProject(false); }, relinkSource,
     rendering, previewUrl, notice, importErrors, audioRef, drafts, errors,
+    playhead, seek, syncPlayback, analysis, checking, checkAudio,
+    playRange: (start, end) => play(undefined, { startFrame: start, endFrame: end }),
     invalid: Object.values(errors).some(hasErrors), gesture, canUndo: history.past.length > 0,
     canRedo: history.future.length > 0, importFiles, importHistory, changeField, removeClip, copyClip,
     beginGesture, updateGesture, commitGesture, cancelGesture, undo, redo, play, save, stopPreview };

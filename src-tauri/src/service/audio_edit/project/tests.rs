@@ -31,6 +31,8 @@ fn request(id: &str, sources: &[AudioSource], autosave: bool) -> SaveProject {
                         end_frame: 400 - i as u64,
                         offset_frame: i as u64 * 100,
                         gain: 0.25 + i as f64 * 0.1,
+                        fade_in_frames: 30 + i as u64,
+                        fade_out_frames: 40 + i as u64,
                     },
                 })
                 .collect(),
@@ -89,6 +91,8 @@ async fn cold_reopen_preserves_three_tracks_trim_offsets_gain_and_export_without
         assert_eq!(actual.clip.end_frame, expected.clip.end_frame);
         assert_eq!(actual.clip.offset_frame, expected.clip.offset_frame);
         assert_eq!(actual.clip.gain, expected.clip.gain);
+        assert_eq!(actual.clip.fade_in_frames, expected.clip.fade_in_frames);
+        assert_eq!(actual.clip.fade_out_frames, expected.clip.fade_out_frames);
     }
     let after = reopened
         .save_edit(

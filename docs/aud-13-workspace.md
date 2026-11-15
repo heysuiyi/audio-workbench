@@ -14,7 +14,7 @@ Based on the three-pane reference attached to AUD-13; integrated master `eaad98e
 
 - `npm ci`: 0 audit vulnerabilities.
 - `npm test`: 38 passed after integration. Transport tests cover exact frame seek, metadata initialization, pause/resume without another render, native time updates, end replay, stale preview invalidation, standalone source audition and export retaining undo. AUD-9 fade/range/peak tests also pass.
-- `cargo test --lib`: 101 passed, 1 ignored (existing child-process entry called by its parent test). Includes ordinary/streamed title equality, all five sentence terminators, 20-character limit, Unicode, empty first sentence, existing rename identity and three-track cold reopen/export regression.
+- `cargo test --lib`: 105 passed after integration, 1 ignored (existing child-process entry called by its parent test). Includes ordinary/streamed title equality, all five sentence terminators, 20-character limit, Unicode, empty first sentence, existing rename identity and three-track cold reopen/export regression.
 - `npm run build` and Windows debug Tauri build without installer passed; `git diff --check` passed.
 - Browser 1280×720 empty-project layout checked against the attached reference: project row, material/inspector row, timeline transport; no native project progress bar.
 - Additional user request: actual browser pointer drags against the real AudioTimeline component in a temporary fixture (mock controller, 10-second duration): right from 1 s to 4.002 s, left to 2.002 s, and outside the left boundary to exactly 0 s; both accessible slider values and toolbar position updated. This verifies UI dragging, not native audible seek.

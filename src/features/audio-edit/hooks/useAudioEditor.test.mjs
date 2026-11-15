@@ -103,6 +103,7 @@ async function harness(overrides = {}) {
     openProject: async () => loaded(), relinkSource: async () => null,
     releaseSource: async (id) => { calls.releases.push(id); }, releasePreview: async () => {},
     importFiles: async () => ({ sources: [source], errors: [] }), fileUrl: (path) => path,
+    analyze: async () => ({ peak: 0.5, clippedSamples: 0, frames: 40017 }),
     ...overrides,
   };
   function Host() { editor = useAudioEditor(port, () => {}); return null; }
@@ -125,6 +126,72 @@ test("reopening restores committed state, clears undo and allocates collision-fr
     await act(async () => { await h.editor.saveProject(); });
     assert.equal(h.calls.saves[0].autosave, false);
     assert.equal(h.calls.saves[0].document.clips.length, 2);
+  } finally { await h.close(); }
+});
+
+test("fades persist, survive undo, and range preview retains original timeline envelope", async () => {
+  const previews = [];
+  const h = await harness({ renderPreview: async (clips, range) => {
+    previews.push({ clips, range }); return { previewId: "preview", path: "preview.wav", clipped: false };
+  } });
+  try {
+    await act(async () => { await h.editor.openProject("project"); });
+    await act(async () => h.editor.changeField("clip-50", "fadeIn", "00:00.100"));
+    await act(async () => h.editor.changeField("clip-50", "fadeOut", "00:00.200"));
+    assert.equal(h.editor.clips[0].fadeInFrames, 4800);
+    assert.equal(h.editor.clips[0].fadeOutFrames, 9600);
+    await act(async () => h.editor.undo());
+    assert.equal(h.editor.clips[0].fadeOutFrames, 0);
+    await act(async () => h.editor.redo());
+    await act(async () => { await h.editor.saveProject(); });
+    assert.equal(h.calls.saves[0].document.clips[0].fadeOutFrames, 9600);
+    await act(async () => { await h.editor.playRange(480, 12000); });
+    assert.deepEqual(previews[0].range, { startFrame: 480, endFrame: 12000 });
+    assert.equal(previews[0].clips[0].offsetFrame, 17);
+    assert.equal(previews[0].clips[0].fadeInFrames, 4800);
+    assert.equal(h.editor.playhead, 480);
+    h.editor.audioRef.current = { currentTime: 0.1 };
+    await act(async () => h.editor.syncPlayback());
+    assert.equal(h.editor.playhead, 5280);
+    h.editor.audioRef.current = null;
+    await act(async () => { await h.editor.playRange(12000, 100); });
+    assert.equal(previews.length, 1);
+  } finally { h.editor.audioRef.current = null; await h.close(); }
+});
+
+test("pre-export clipping blocks save and rechecks after gain correction", async () => {
+  let saves = 0, exports = 0;
+  const h = await harness({ analyze: async (clips) => ({ peak: clips[0].gain * 2, clippedSamples: clips[0].gain > 0.5 ? 20 : 0, frames: 40017 }),
+    save: async () => { saves++; return { record: { id: "saved" }, clipped: false }; },
+    exportAudio: async () => { exports++; return "output.wav"; } });
+  try {
+    await act(async () => { await h.editor.openProject("project"); await h.editor.save(); });
+    assert.equal(saves, 0); assert.equal(exports, 0);
+    assert.equal(h.editor.analysis.clippedSamples, 20);
+    assert.match(h.editor.notice.message, /削波风险/);
+    await act(async () => h.editor.changeField("clip-50", "gain", "0.4"));
+    assert.equal(h.editor.analysis, null);
+    await act(async () => { await h.editor.save(); });
+    assert.equal(saves, 1); assert.equal(exports, 1);
+    assert.equal(h.editor.analysis.peak, 0.8);
+  } finally { await h.close(); }
+});
+
+test("stale peak checks are discarded after edits and check failures block export", async () => {
+  let resolve;
+  let saves = 0;
+  const h = await harness({ analyze: () => new Promise((done) => { resolve = done; }), save: async () => { saves++; } });
+  try {
+    await act(async () => { await h.editor.openProject("project"); });
+    let pending;
+    await act(async () => { pending = h.editor.checkAudio(); });
+    await act(async () => h.editor.changeField("clip-50", "gain", "0.4"));
+    await act(async () => { resolve({ peak: 1.2, clippedSamples: 100, frames: 1 }); await pending; });
+    assert.equal(h.editor.analysis, null);
+    h.port.analyze = async () => { throw new Error("read failed"); };
+    await act(async () => { await h.editor.save(); });
+    assert.equal(saves, 0);
+    assert.match(h.editor.notice.message, /read failed/);
   } finally { await h.close(); }
 });
 

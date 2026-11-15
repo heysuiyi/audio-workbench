@@ -1,6 +1,7 @@
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::model::audio_edit::{AudioSource, EditClip, ImportError, ImportResult, PreviewResult, SaveResult};
 use crate::model::audio_record::AudioKind;
+use crate::model::audio_edit::{AudioAnalysis, PreviewRange};
 use crate::service::audio_edit::audio_edit_service::AudioEditService;
 use tauri_plugin_dialog::DialogExt;
 use crate::service::audio_edit::project::{SaveProject, ProjectSummary, OpenProject};
@@ -92,8 +93,17 @@ pub(crate) fn release_edit_source(
 pub(crate) async fn render_edit_preview(
     service: tauri::State<'_, AudioEditService>,
     clips: Vec<EditClip>,
+    range: Option<PreviewRange>,
 ) -> AppResult<PreviewResult> {
-    service.render_preview(clips).await
+    match range {
+        Some(range) => service.render_preview_range(clips, Some(range)).await,
+        None => service.render_preview(clips).await,
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn analyze_audio_edit(service: tauri::State<'_, AudioEditService>, clips: Vec<EditClip>) -> AppResult<AudioAnalysis> {
+    service.analyze(clips).await
 }
 
 #[tauri::command]

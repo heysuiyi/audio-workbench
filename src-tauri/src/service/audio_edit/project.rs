@@ -187,6 +187,8 @@ fn validate(project: &StoredProject) -> AppResult<()> {
             || clip.end_frame > source.frames
             || !clip.gain.is_finite()
             || !(0.0..=2.0).contains(&clip.gain)
+            || clip.fade_in_frames > clip.end_frame - clip.start_frame
+            || clip.fade_out_frames > clip.end_frame - clip.start_frame
             || clip
                 .offset_frame
                 .checked_add(clip.end_frame - clip.start_frame)

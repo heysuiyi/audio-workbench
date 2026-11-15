@@ -157,38 +157,20 @@
 .edit-project-toolbar p { margin: 10px 0 4px; }
 .edit-project-toolbar small { opacity: .75; }
 
-/* AUD-13: compact project / library-inspector / timeline composition. */
-.edit-project-toolbar { flex-shrink: 0; margin-bottom: 8px; padding: 10px 14px; position: relative; background: var(--edit-surface); }
-.edit-project-actions .ant-space { width: 100%; }
-.edit-project-toolbar p { margin: 6px 0 0; font-size: 11px; color: var(--edit-muted); }
-.edit-project-help { position: absolute; bottom: 10px; right: 14px; font-size: 11px; color: var(--edit-muted); cursor: help; }
-.edit-project-toolbar p { padding-right: 90px; }
-.edit-library, .edit-inspector { padding: 12px; }
-.edit-library-heading { margin-bottom: 8px; }
-.edit-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.edit-fields input { height: 32px; padding: 5px 8px; }
-.edit-source-list > li { position: relative; }
-.edit-source-list > li > .edit-source-item { padding-right: 42px; }
-.edit-source-preview { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
-.edit-transport { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
-.edit-transport output { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.edit-playback-media { display: contents; }
-.edit-playback-media audio { display: none; }
-.edit-playhead { position: absolute; top: 0; bottom: 0; z-index: 7; width: 13px; transform: translateX(-50%); cursor: ew-resize; touch-action: none; }
-.edit-playhead::after { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; width: 1px; background: #ba5555; pointer-events: none; }
-.edit-playhead::before { content: ""; position: absolute; top: 0; left: 2px; border-top: 7px solid #ba5555; border-inline: 4px solid transparent; pointer-events: none; }
-.edit-playhead:focus-visible { outline: 2px solid #7f9d72; outline-offset: 1px; }
-.edit-playhead[aria-disabled="true"] { cursor: default; }
-.edit-timeline-ruler { cursor: crosshair; touch-action: none; }
-.edit-timeline-ruler:focus-visible { outline: 2px solid #7f9d72; outline-offset: -2px; }
+.edit-range-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
+.edit-range-toolbar .ant-input { width: 120px; font-variant-numeric: tabular-nums; }
+.edit-range-toolbar output { min-width: 90px; font-variant-numeric: tabular-nums; }
+.edit-timeline-ruler[role="slider"] { cursor: crosshair; }
+.edit-timeline-ruler[role="slider"]:focus-visible { outline: 2px solid var(--ant-color-primary, #1677ff); outline-offset: -2px; }
+.edit-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #e5484d; pointer-events: none; z-index: 8; }
+.edit-playhead::before { content: ""; position: absolute; left: -4px; top: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 8px solid #e5484d; }
+.edit-quality-result { margin: 6px 0; }
+.edit-timeline-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+.edit-timeline-tools { grid-column: 1 / -1; }
+.edit-range-toolbar, .edit-quality-result { flex-shrink: 0; }
 @media (min-width: 1101px) and (min-height: 650px) {
-  .edit-studio-top { flex-basis: clamp(170px, 28dvh, 260px); }
-  .edit-timeline-toolbar { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; padding: 8px 12px; }
-  .edit-tool-zoom { justify-content: flex-end; border: 0; padding: 0; }
-}
-@media (max-width: 1100px) {
-  .edit-timeline-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; }
-  .edit-transport { flex-wrap: wrap; }
-  .edit-project-help { position: static; display: block; margin-top: 4px; }
-  .edit-project-toolbar p { padding: 0; }
+  .main-content:has(> .edit-workspace) { overflow: auto; }
+  .edit-workspace { flex: 0 0 auto; }
+  .edit-timeline-section { flex: 0 0 auto; min-height: 320px; }
+  .edit-timeline-scroll { flex: 0 0 auto; min-height: 140px; max-height: 45dvh; }
 }

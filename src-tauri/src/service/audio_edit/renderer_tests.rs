@@ -15,7 +15,7 @@ fn cache(dir: &TempDir, name: &str, frames: &[(f32, f32)]) -> PathBuf {
 }
 
 fn clip(path: PathBuf, frames: u64, start: u64, end: u64, offset: u64, gain: f32) -> RenderClip {
-    RenderClip { path, source_frames: frames, start_frame: start, end_frame: end, offset_frame: offset, gain }
+    RenderClip { path, source_frames: frames, start_frame: start, end_frame: end, offset_frame: offset, gain, fade_in_frames: 0, fade_out_frames: 0 }
 }
 
 fn samples(path: &Path) -> Vec<i16> {
@@ -35,6 +35,72 @@ fn render_audio(clips: &[RenderClip], output: &Path) -> AppResult<bool> {
         let _ = fs::remove_file(output);
     }
     result
+}
+
+#[test]
+fn range_preview_matches_export_slice_with_fades_across_chunks() {
+    let dir = TempDir::new().unwrap();
+    let source = cache(&dir, "fades.pcm", &vec![(0.75, -0.5); 12000]);
+    let mut c = clip(source, 12000, 100, 11100, 53, 1.0);
+    c.fade_in_frames = 5000;
+    c.fade_out_frames = 4000;
+    let full = dir.path().join("full.wav");
+    let partial = dir.path().join("partial.wav");
+    render_audio_into(&[c.clone()], File::create(&full).unwrap()).unwrap();
+    render_audio_range_into(&[c.clone()], File::create(&partial).unwrap(), Some(PreviewRange { start_frame: 91, end_frame: 10900 })).unwrap();
+    let full_samples = samples(&full);
+    assert_eq!(samples(&partial), full_samples[91 * 2..10900 * 2]);
+    assert_eq!(&full_samples[53 * 2..53 * 2 + 2], &[0, 0]);
+    assert_eq!(&full_samples[11052 * 2..11052 * 2 + 2], &[0, 0]);
+    assert_eq!(full_samples[5052 * 2], 24575);
+    let analysis = analyze_audio(&[c]).unwrap();
+    assert_eq!(analysis.peak, 0.75);
+    assert_eq!(analysis.clipped_samples, 0);
+}
+
+#[test]
+fn analysis_detects_unclamped_overlap_and_clears_after_gain_adjustment() {
+    let dir = TempDir::new().unwrap();
+    let source = cache(&dir, "loud.pcm", &vec![(0.75, -0.75); 5000]);
+    let mut clips = vec![clip(source.clone(), 5000, 0, 5000, 0, 1.0), clip(source, 5000, 0, 5000, 0, 1.0)];
+    let loud = analyze_audio(&clips).unwrap();
+    assert_eq!(loud.peak, 1.5);
+    assert_eq!(loud.clipped_samples, 10000);
+    assert_eq!(loud.frames, 5000);
+    for c in &mut clips { c.gain = 0.5; }
+    let adjusted = analyze_audio(&clips).unwrap();
+    assert_eq!(adjusted.peak, 0.75);
+    assert_eq!(adjusted.clipped_samples, 0);
+}
+
+#[test]
+fn invalid_fades_ranges_and_nonfinite_analysis_are_rejected() {
+    let dir = TempDir::new().unwrap();
+    let source = cache(&dir, "short.pcm", &[(0.5, -0.5); 4]);
+    let c = clip(source, 4, 0, 4, 0, 1.0);
+    let mut bad = c.clone(); bad.fade_in_frames = 5;
+    assert!(analyze_audio(&[bad]).is_err());
+    for range in [PreviewRange { start_frame: 2, end_frame: 2 }, PreviewRange { start_frame: 0, end_frame: 5 }] {
+        assert!(render_audio_range_into(&[c.clone()], tempfile::tempfile().unwrap(), Some(range)).is_err());
+    }
+    let nan = cache(&dir, "nan.pcm", &[(f32::NAN, 0.0)]);
+    assert!(analyze_audio(&[clip(nan, 1, 0, 1, 0, 1.0)]).is_err());
+    let mut single = c; single.fade_in_frames = 1; single.fade_out_frames = 1;
+    let output = dir.path().join("single.wav");
+    render_audio_into(&[single], File::create(&output).unwrap()).unwrap();
+    assert_eq!(samples(&output), [0, 0, 16384, -16384, 16384, -16384, 0, 0]);
+}
+
+#[test]
+fn legacy_clips_default_to_no_fades_and_bad_frame_values_are_rejected() {
+    use crate::model::audio_edit::EditClip;
+    let old = r#"{"id":"x","sourceId":"y","startFrame":0,"endFrame":2,"offsetFrame":0,"gain":1}"#;
+    let c: EditClip = serde_json::from_str(old).unwrap();
+    assert_eq!((c.fade_in_frames, c.fade_out_frames), (0, 0));
+    for value in ["-1", "0.5"] {
+        let json = old.replace("\"gain\":1", &format!("\"gain\":1,\"fadeInFrames\":{value}"));
+        assert!(serde_json::from_str::<EditClip>(&json).is_err());
+    }
 }
 
 #[test]

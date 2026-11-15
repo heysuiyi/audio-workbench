@@ -26,6 +26,8 @@ pub(super) fn clip(source: &AudioSource, id: &str) -> EditClip {
         end_frame: 120,
         offset_frame: 10,
         gain: 1.0,
+        fade_in_frames: 0,
+        fade_out_frames: 0,
     }
 }
 

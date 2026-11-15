@@ -18,14 +18,18 @@ export interface EditClip {
   endFrame: number;
   offsetFrame: number;
   gain: number;
+  fadeInFrames?: number;
+  fadeOutFrames?: number;
 }
 
 export interface TimelineClip extends EditClip { trackId: string }
 export interface TimelineTrack { id: string }
 export interface TimelineDocument { tracks: TimelineTrack[]; clips: TimelineClip[] }
-export type ClipField = "start" | "end" | "offset" | "gain";
+export type ClipField = "start" | "end" | "offset" | "gain" | "fadeIn" | "fadeOut";
 export type ClipDraft = Record<ClipField, string>;
-export interface ClipErrors { range: boolean; offset: boolean; gain: boolean; collision: boolean }
+export interface ClipErrors { range: boolean; offset: boolean; gain: boolean; collision: boolean; fade: boolean }
+export interface PreviewRange { startFrame: number; endFrame: number }
+export interface AudioAnalysis { peak: number; clippedSamples: number; frames: number }
 export type GestureKind = "insert" | "move" | "trim-start" | "trim-end";
 export interface GestureUpdate {
   deltaFrames?: number;
@@ -64,7 +68,8 @@ export interface AudioEditPort {
   importFiles: () => Promise<AudioImportResult>;
   importHistory: (kind: AudioRecordKind, id: string) => Promise<AudioSource>;
   releaseSource: (sourceId: string) => Promise<void>;
-  renderPreview: (clips: EditClip[]) => Promise<EditPreview>;
+  renderPreview: (clips: EditClip[], range?: PreviewRange) => Promise<EditPreview>;
+  analyze: (clips: EditClip[]) => Promise<AudioAnalysis>;
   releasePreview: (previewId: string) => Promise<void>;
   save: (clips: EditClip[]) => Promise<SavedAudioEdit>;
   fileUrl: (path: string) => string;
@@ -127,4 +132,11 @@ export interface AudioEditorController extends TimelineDocument {
   play: (id?: string) => Promise<void>;
   save: () => Promise<void>;
   stopPreview: () => void;
+  playhead: number;
+  seek: (frame: number) => void;
+  syncPlayback: () => void;
+  playRange: (start: number, end: number) => Promise<void>;
+  analysis: AudioAnalysis | null;
+  checking: boolean;
+  checkAudio: () => Promise<void>;
 }

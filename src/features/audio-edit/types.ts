@@ -132,9 +132,6 @@ export interface AudioEditorController extends TimelineDocument {
   play: (id?: string) => Promise<void>;
   save: () => Promise<void>;
   stopPreview: () => void;
-  playhead: number;
-  seek: (frame: number) => void;
-  syncPlayback: () => void;
   playRange: (start: number, end: number) => Promise<void>;
   analysis: AudioAnalysis | null;
   checking: boolean;

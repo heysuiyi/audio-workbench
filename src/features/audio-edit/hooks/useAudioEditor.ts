@@ -24,7 +24,6 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
   const [importing, setImporting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [rendering, setRendering] = useState(false);
-  const [playhead, setPlayhead] = useState(0);
   const previewRange = useRef<PreviewRange | null>(null);
   const [analysis, setAnalysis] = useState<AudioAnalysis | null>(null);
   const [checking, setChecking] = useState(false);
@@ -133,6 +132,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       nextId.current = Math.max(0, ...[...document.clips, ...document.tracks]
         .map((item) => Number(/(?:clip|track)-(\d+)$/.exec(item.id)?.[1] ?? 0)));
       projectId.current = loaded?.id ?? crypto.randomUUID();
+      playheadRef.current = 0;
       setPlayhead(0);
       projectNameRef.current = loaded?.name ?? "未命名工程";
       setProjectNameState(projectNameRef.current);
@@ -193,7 +193,8 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     if (previewRef.current) releasePreview(previewRef.current.previewId);
     previewRef.current = null;
     previewRange.current = null;
-    if (mounted.current) { setPreviewUrl(null); setRendering(false); }
+    projectPreview.current = false;
+    if (mounted.current) { setPreviewUrl(null); setRendering(false); setPlaying(false); setPreviewSourceId(null); }
   }
 
   function invalidateAnalysis() {
@@ -201,24 +202,54 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     setAnalysis(null); setChecking(false);
   }
 
+  function durationFrames() {
+    return historyRef.current.present.document.clips.reduce((end, clip) =>
+      Math.max(end, clip.offsetFrame + clip.endFrame - clip.startFrame), 0);
+  }
+
   function seek(frame: number) {
-    if (!Number.isSafeInteger(frame) || frame < 0 || saveLock.current) return;
-    const end = historyRef.current.present.document.clips.reduce((last, c) => Math.max(last, c.offsetFrame + c.endFrame - c.startFrame), 0);
-    const next = Math.min(frame, end);
-    const range = previewRange.current;
-    const audio = audioRef.current;
-    if (range && audio && audio.readyState >= 1 && next >= range.startFrame && next < range.endFrame) {
-      audio.currentTime = (next - range.startFrame) / 48000;
-    } else stopPreview();
+    if (!Number.isFinite(frame) || !port.available || saveLock.current) return;
+    const next = Math.max(0, Math.min(durationFrames(), Math.round(frame)));
+    playheadRef.current = next;
     setPlayhead(next);
+    const audio = audioRef.current;
+    const range = previewRange.current;
+    if (projectPreview.current && range && audio && audio.readyState >= 1
+      && next >= range.startFrame && next <= range.endFrame) audio.currentTime = (next - range.startFrame) / 48000;
+    else if (previewRef.current) stopPreview();
+  }
+
+  function initializePlayback() {
+    const range = previewRange.current;
+    if (projectPreview.current && range && audioRef.current)
+      audioRef.current.currentTime = (playheadRef.current - range.startFrame) / 48000;
   }
 
   function syncPlayback() {
-    const range = previewRange.current;
     const audio = audioRef.current;
-    if (!range || !audio || !Number.isFinite(audio.currentTime)) return;
-    const next = Math.min(range.endFrame, range.startFrame + Math.round(audio.currentTime * 48000));
-    setPlayhead(next);
+    const range = previewRange.current;
+    if (!audio || !previewRef.current) { setPlaying(false); return; }
+    setPlaying(projectPreview.current && !audio.paused && !audio.ended);
+    if (audio.ended) setPreviewSourceId(null);
+    if (projectPreview.current && range && Number.isFinite(audio.currentTime)) {
+      const next = Math.max(range.startFrame, Math.min(range.endFrame, range.startFrame + Math.round(audio.currentTime * 48000)));
+      playheadRef.current = next;
+      setPlayhead(next);
+    }
+  }
+
+  async function togglePlayback() {
+    const audio = audioRef.current;
+    const range = previewRange.current;
+    if (audio && previewRef.current && projectPreview.current && range) {
+      if (!audio.paused) { audio.pause(); syncPlayback(); return; }
+      if (playheadRef.current >= range.endFrame) seek(range.startFrame);
+      try { await audio.play(); syncPlayback(); }
+      catch (error) { setNotice({ type: "error", message: `播放失败：${errorMessage(error)}` }); }
+      return;
+    }
+    if (playheadRef.current >= durationFrames()) seek(0);
+    await play();
   }
 
   useEffect(() => {
@@ -432,7 +463,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       .sort((a, b) => a.offsetFrame - b.offsetFrame);
   }
 
-  async function play(id?: string, requestedRange?: PreviewRange) {
+  async function play(id?: string, requestedRange?: PreviewRange, sourceId?: string) {
     const current = historyRef.current.present;
     if (!port.available || saveLock.current || (!sourceId && (!current.document.clips.length
       || Object.values(currentErrors()).some(hasErrors)))) return;
@@ -440,7 +471,10 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     const request = revision.current;
     const generation = lifetime.current;
     const all = renderClips(current.document);
-    const selected = id ? all.filter((clip) => clip.id === id) : all;
+    const source = sourcesRef.current.find((item) => item.id === sourceId);
+    const selected = sourceId ? source ? [{ id: "source-preview", sourceId: source.id,
+      startFrame: 0, endFrame: source.frames, offsetFrame: 0, gain: 1, fadeInFrames: 0, fadeOutFrames: 0 }] : []
+      : id ? all.filter((clip) => clip.id === id) : all;
     if (!selected.length) return;
     const end = selected.reduce((last, c) => Math.max(last, c.offsetFrame + c.endFrame - c.startFrame), 0);
     const range = requestedRange ?? { startFrame: id ? selected[0].offsetFrame : 0, endFrame: end };
@@ -459,7 +493,9 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
       try { url = port.fileUrl(result.path); } catch (error) { releasePreview(result.previewId); throw error; }
       previewRef.current = result;
       previewRange.current = range;
-      setPlayhead(range.startFrame);
+      projectPreview.current = !sourceId;
+      setPreviewSourceId(sourceId ?? null);
+      if (!sourceId && (id || requestedRange)) { playheadRef.current = range.startFrame; setPlayhead(range.startFrame); }
       setPreviewUrl(url);
       if (result.clipped) setNotice({ type: "error", message: "试听发生削波，请降低片段音量后重新试听或保存。" });
     } catch (error) {
@@ -527,6 +563,7 @@ export function useAudioEditor(port: AudioEditPort, onSaved: (record: AudioRecor
     saveProject: async () => { await persistProject(false); }, relinkSource,
     rendering, previewUrl, notice, importErrors, audioRef, drafts, errors,
     playhead, seek, syncPlayback, analysis, checking, checkAudio,
+    playing, initializePlayback, togglePlayback, previewSourceId, playSource: (id) => play(undefined, undefined, id),
     playRange: (start, end) => play(undefined, { startFrame: start, endFrame: end }),
     invalid: Object.values(errors).some(hasErrors), gesture, canUndo: history.past.length > 0,
     canRedo: history.future.length > 0, importFiles, importHistory, changeField, removeClip, copyClip,
